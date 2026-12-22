@@ -1,0 +1,15 @@
+# Project documentation: it stays on each machine and is never published
+.doc/
+
+# Dependencies and build output
+node_modules/
+dist/
+coverage/
+
+# Local environment files
+.env
+.env.*
+!.env.example
+
+# System files
+.DS_Store
