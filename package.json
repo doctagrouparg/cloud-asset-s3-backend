@@ -23,7 +23,7 @@
   "scripts": {
     "dev": "tsx --env-file-if-exists=.env src/entrypoints/api.ts",
     "build": "tsc -p tsconfig.build.json",
-    "lint": "biome ci .",
+    "lint": "biome ci . && prisma validate",
     "lint:fix": "biome check --write .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
