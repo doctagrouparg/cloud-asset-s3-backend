@@ -1,0 +1,81 @@
+import { execFile } from "node:child_process";
+import { readFile } from "node:fs/promises";
+import { promisify } from "node:util";
+import { afterAll, beforeAll, expect, onTestFinished, test, vi } from "vitest";
+
+// Builds the image and tries it with Docker, so "pnpm test" does not run it: pnpm run test:image.
+const image = "cloud-asset-s3-backend:test";
+const manifest = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
+
+const docker = async (...args: string[]) =>
+  (await promisify(execFile)("docker", args)).stdout.trim();
+const runInside = (command: string, ...args: string[]) =>
+  docker("run", "--rm", "--entrypoint", command, image, ...args);
+
+vi.setConfig({ testTimeout: 30_000 });
+
+beforeAll(async () => {
+  await docker("build", "--progress", "plain", "--tag", image, ".");
+}, 600_000);
+
+afterAll(async () => {
+  await docker("image", "rm", "--force", image);
+});
+
+test.each([
+  ["api", "API listening"],
+  ["image-worker", "image-worker started"],
+  ["video-worker", "video-worker started"],
+  ["scheduler", "scheduler started"],
+])("%s runs without privileges, and ends well when Docker stops it", async (name, started) => {
+  const env = {
+    APP_ENV: "develop",
+    PORT: "3000",
+    DATABASE_URL: "postgresql://app:not-real@postgres:5432/app",
+  };
+  const variables = Object.entries(env).flatMap(([key, value]) => ["--env", `${key}=${value}`]);
+  const container = await docker("run", "--detach", ...variables, image, name);
+  onTestFinished(async () => {
+    await docker("rm", "--force", container);
+  });
+  await vi.waitFor(async () => expect(await docker("logs", container)).toContain(started), {
+    timeout: 10_000,
+  });
+
+  expect(await docker("exec", container, "id", "-u")).not.toBe("0");
+
+  await docker("stop", container);
+  // If it had ignored the signal, Docker would have killed it, with 137.
+  expect(await docker("inspect", "--format", "{{.State.ExitCode}}", container)).toBe("0");
+});
+
+test("migrate ends well", async () => {
+  await docker("run", "--rm", image, "migrate");
+});
+
+test("rejects a program that does not exist, and says which are the five", async () => {
+  await expect(docker("run", "--rm", image, "image-wroker")).rejects.toMatchObject({
+    code: 1,
+    stderr: expect.stringContaining("api, image-worker, video-worker, scheduler, migrate"),
+  });
+});
+
+test("has the version of Node.js of package.json", async () => {
+  expect(await runInside("node", "--version")).toBe(`v${manifest.engines.node}`);
+});
+
+test("only has what the programs need", async () => {
+  expect((await runInside("ls", "-A", "/app")).split("\n")).toEqual([
+    "dist",
+    "node_modules",
+    "package.json",
+  ]);
+  expect(await runInside("find", "/app", "-name", ".env*")).toBe("");
+  expect(await runInside("find", "/app/dist", "-name", "*.test.*")).toBe("");
+
+  const installed = (await runInside("ls", "/app/node_modules/.pnpm")).split("\n");
+  for (const name of Object.keys(manifest.devDependencies)) {
+    const prefix = `${name.replace("/", "+")}@`;
+    expect(installed.filter((folder) => folder.startsWith(prefix))).toEqual([]);
+  }
+});

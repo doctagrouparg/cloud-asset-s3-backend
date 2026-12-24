@@ -21,12 +21,13 @@
     }
   },
   "scripts": {
-    "dev": "tsx --env-file-if-exists=.env src/entrypoints/api.ts",
+    "dev": "tsx --env-file-if-exists=.env src/main.ts api",
     "build": "tsc -p tsconfig.build.json",
     "lint": "biome ci . && prisma validate",
     "lint:fix": "biome check --write .",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run --exclude tests/image.test.ts",
+    "test:image": "vitest run tests/image.test.ts"
   },
   "dependencies": {
     "@prisma/client": "7.10.1",

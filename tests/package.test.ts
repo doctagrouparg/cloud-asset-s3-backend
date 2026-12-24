@@ -16,6 +16,13 @@ test("runs the scripts on the same Node.js version that it declares", () => {
   });
 });
 
+test("builds the image on that same version of Node.js", async () => {
+  const dockerfile = await readFile(new URL("../Dockerfile", import.meta.url), "utf8");
+  const { node } = manifest.engines as { node: string };
+
+  expect(dockerfile.match(/^FROM node:[\d.]+/gm)).toEqual([`FROM node:${node}`]);
+});
+
 test("declares exact versions of its direct dependencies", () => {
   const declared = { ...(manifest.dependencies ?? {}), ...(manifest.devDependencies ?? {}) };
 
