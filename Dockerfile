@@ -2,16 +2,28 @@
 FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS base
 WORKDIR /app
 
-# What the programs need to run.
-FROM base AS dependencies
+# pnpm, and the list of what it has to install.
+FROM base AS pnpm
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN npm install --global "$(node -p "require('./package.json').packageManager")"
-# Node.js is already here: without --no-runtime, pnpm downloads it again.
-RUN pnpm install --frozen-lockfile --no-runtime --prod
+# Node.js is already here: without this, pnpm downloads it again.
+ENV pnpm_config_runtime=false
+
+# To develop. It has no code: compose.yaml adds the one of each machine.
+FROM pnpm AS development
+# VS Code uses it when it opens the code in here.
+RUN apk add --no-cache git
+RUN chown node:node .
+USER node
+RUN pnpm install --frozen-lockfile
+
+# What the programs need to run.
+FROM pnpm AS dependencies
+RUN pnpm install --frozen-lockfile --prod
 
 # What is only needed to compile stays here.
 FROM dependencies AS build
-RUN pnpm install --frozen-lockfile --no-runtime
+RUN pnpm install --frozen-lockfile
 COPY . .
 RUN pnpm run build
 

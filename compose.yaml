@@ -1,0 +1,88 @@
+# The environment to develop, on each machine. It starts with "make up".
+name: cloud-asset-s3
+
+x-program: &program
+  image: cloud-asset-s3-backend:development
+  # Only "migrate" builds it, and it is not in any registry.
+  pull_policy: never
+  env_file: .env
+  volumes:
+    - .:/app
+    # The node_modules of this machine are for its operating system, so the containers have their
+    # own. When the lockfile changes, "pnpm run" brings them up to date.
+    - node_modules:/app/node_modules
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+    redis:
+      condition: service_healthy
+
+services:
+  api:
+    <<: *program
+    command: pnpm run dev api
+    environment:
+      # Inside it is always this one. The one of .env is for this machine.
+      PORT: 3000
+    ports:
+      - "127.0.0.1:${PORT:?copy its line from .env.example to .env}:3000"
+    healthcheck:
+      # It has no routes yet, so it is enough that it listens.
+      test: nc -z localhost 3000
+      interval: 5s
+      start_period: 10s
+      start_interval: 1s
+
+  image-worker:
+    <<: *program
+    command: pnpm run dev image-worker
+
+  video-worker:
+    <<: *program
+    command: pnpm run dev video-worker
+
+  scheduler:
+    <<: *program
+    command: pnpm run dev scheduler
+
+  # It runs once and ends. The other programs start after it.
+  migrate:
+    <<: *program
+    build:
+      context: .
+      target: development
+    command: pnpm exec tsx src/main.ts migrate
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    environment:
+      # The same ones as in DATABASE_URL.
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: local
+      POSTGRES_DB: cloud_asset_s3
+    volumes:
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      # While it creates the database it only listens on its socket, so this asks by the network.
+      test: pg_isready --host localhost --username app --dbname cloud_asset_s3
+      interval: 5s
+      start_period: 30s
+      start_interval: 1s
+
+  redis:
+    image: redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+    volumes:
+      - redis:/data
+    healthcheck:
+      test: redis-cli ping
+      interval: 5s
+      start_period: 10s
+      start_interval: 1s
+
+volumes:
+  node_modules:
+  postgres:
+  redis:
