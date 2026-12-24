@@ -9,6 +9,7 @@ dist
 src/generated
 
 # What the image does not use
+.devcontainer
 .doc
 .editorconfig
 .git
@@ -19,3 +20,5 @@ gate
 tests
 **/*.test.ts
 biome.json
+compose.yaml
+Makefile

@@ -1,0 +1,8 @@
+{
+  "name": "cloud-asset-s3",
+  "dockerComposeFile": "../compose.yaml",
+  "service": "api",
+  "workspaceFolder": "/app",
+  "initializeCommand": "make up",
+  "shutdownAction": "none"
+}

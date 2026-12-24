@@ -8,25 +8,43 @@ API, workers, scheduler, migrations and delivery gate of cloud-asset-s3, the med
 
 ## Requirements
 
-pnpm, in the version set by `packageManager` in `package.json`. The scripts run on Node.js 26, in the exact version set by `devEngines`; pnpm downloads it if it is missing. Docker is only needed for the image.
+Docker with Compose, git and `make`. The rest is inside the containers.
 
 ## Development
 
 ```bash
-pnpm install
 cp .env.example .env
-pnpm run dev
+make up
 ```
 
-| Command               | What it does                                |
-| --------------------- | ------------------------------------------- |
-| `pnpm run dev`        | Starts the API with the variables of `.env` |
-| `pnpm run lint`       | Checks format, code and the Prisma schema   |
-| `pnpm run lint:fix`   | Fixes what can be fixed automatically       |
-| `pnpm run typecheck`  | Checks types                                |
-| `pnpm test`           | Runs the tests                              |
-| `pnpm run test:image` | Builds the image and tests it with Docker   |
-| `pnpm run build`      | Compiles to `dist/`                         |
+The API answers at http://localhost:3000/api/v1. When a change is saved in `src/`, the programs start again on their own.
+
+| Command         | What it does                                                    |
+| --------------- | --------------------------------------------------------------- |
+| `make up`       | Starts everything: the five programs, PostgreSQL and Redis      |
+| `make logs api` | Shows what a service says. Without a name, what all of them say |
+| `make sh api`   | Opens a terminal inside a service                               |
+| `make down`     | Stops everything. The data is still there the next time         |
+| `make reset`    | Stops everything and deletes the data                           |
+
+- After a `git pull`, or after a change in `.env`, run `make up` again. It only starts again what changed.
+- If it says that a service is unhealthy, `make logs` with its name says why.
+- Inside the containers, each service is called by its name: `postgres`, `redis`, `api`.
+- In VS Code, the Dev Containers extension opens the code inside the container: _Reopen in Container_.
+
+The scripts run inside, in `make sh api`:
+
+| Command              | What it does                                                   |
+| -------------------- | -------------------------------------------------------------- |
+| `pnpm run lint`      | Checks format, code and the Prisma schema                      |
+| `pnpm run lint:fix`  | Fixes what can be fixed automatically                          |
+| `pnpm run typecheck` | Checks types                                                   |
+| `pnpm test`          | Runs the tests                                                 |
+| `pnpm run build`     | Compiles to `dist/`                                            |
+| `pnpm run dev`       | Starts a program and watches `src/`. `make up` already runs it |
+| `pnpm add`           | Adds a dependency                                              |
+
+Two tests use Docker, so they run outside the containers, after a `pnpm install`: `pnpm run test:image`, for the image, and `pnpm run test:environment`, for what `make up` starts. They need pnpm on your machine, in the version set by `packageManager` in `package.json`. The version of Node.js is the one of `devEngines`, and pnpm downloads it if it is missing.
 
 Direct dependencies use exact versions, and `pnpm-lock.yaml` is always committed.
 
@@ -38,7 +56,7 @@ Direct dependencies use exact versions, and `pnpm-lock.yaml` is always committed
 | -------------- | -------------------------------------------------------------------------------------------------------------- |
 | `APP_ENV`      | Where it runs: `local`, `develop`, `staging` or `production`                                                   |
 | `NODE_ENV`     | `production` in the three deployed environments, and the image already has it. If it is missing, `development` |
-| `PORT`         | Port where the API listens                                                                                     |
+| `PORT`         | Port where the API listens. With `make up`, the one of your machine                                            |
 | `DATABASE_URL` | PostgreSQL connection. It is a secret                                                                          |
 
 ## API
@@ -89,7 +107,7 @@ docker run --rm --env-file .env --publish 3000:3000 cloud-asset-s3-backend api
 | `scheduler`    | Scheduled tasks, webhooks, access logs and maintenance    |
 | `migrate`      | Migrations. It runs once for each deployment, and it ends |
 
-When Docker stops a program, it accepts nothing else and finishes what is in progress, for up to 30 seconds. Docker only waits 10 before killing it, so the compose file needs `stop_grace_period: 40s`.
+When Docker stops a program, it accepts nothing else and finishes what is in progress, for up to 30 seconds. Docker only waits 10 before killing it, so the compose file of the servers needs `stop_grace_period: 40s`.
 
 It runs as `node`, a user without privileges that cannot change the code.
 
