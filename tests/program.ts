@@ -5,8 +5,9 @@ import { expect, onTestFinished } from "vitest";
 
 // Starts a program as its own process, which only sees these variables: neither the ones of this
 // machine nor the ones of its .env.
-export function start(args: string[], env: Record<string, string> = {}) {
+export function start(args: string[], env: Record<string, string> = {}, cwd = ".") {
   const child = spawn(process.execPath, ["--import", "tsx", ...args], {
+    cwd,
     env,
     stdio: ["ignore", "pipe", "pipe"],
   });

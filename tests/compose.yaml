@@ -1,0 +1,6 @@
+# What the tests add to compose.yaml when they run outside the containers.
+services:
+  postgres:
+    ports:
+      # Docker picks a free port of this machine.
+      - "127.0.0.1::5432"
