@@ -1,7 +1,5 @@
-import { spawn } from "node:child_process";
-import { once } from "node:events";
-import { type AddressInfo, createServer } from "node:net";
 import { expect, onTestFinished, test, vi } from "vitest";
+import { start, takePort } from "./program.js";
 
 const password = "not-a-real-password";
 const validEnv = {
@@ -10,46 +8,18 @@ const validEnv = {
   DATABASE_URL: `postgresql://app:${password}@localhost:5432/cloud_asset_s3`,
 };
 
-// Starts the API as its own process, which only sees these variables: neither the ones of this
-// machine nor the ones of its .env.
-function startApi(env: Record<string, string>, ...nodeOptions: string[]) {
-  const api = spawn(
-    process.execPath,
-    [...nodeOptions, "--import", "tsx", "src/entrypoints/api.ts"],
-    { env, stdio: ["ignore", "pipe", "pipe"] },
-  );
-  onTestFinished(() => {
-    api.kill();
-  });
-
-  const result = { api, output: "" };
-  for (const stream of [api.stdout, api.stderr]) {
-    stream.on("data", (chunk) => {
-      result.output += chunk;
-    });
-  }
-  return result;
-}
+const startApi = (env: Record<string, string>, ...nodeOptions: string[]) =>
+  start([...nodeOptions, "src/main.ts", "api"], env);
 
 async function failToStart(env: Record<string, string>) {
-  const result = startApi(env);
-  const [exitCode] = await once(result.api, "close");
-
-  expect(exitCode, result.output).toBe(1);
-  return result.output;
-}
-
-// Takes a port that nobody is using. The system picks it.
-async function takePort() {
-  const server = createServer().listen(0);
-  await once(server, "listening");
-  return { server, port: String((server.address() as AddressInfo).port) };
+  const api = startApi(env);
+  await api.endsWith(1);
+  return api.output;
 }
 
 test("starts with the values of .env.example, and listens on PORT", async () => {
-  const { server, port } = await takePort();
-  server.close();
-  await once(server, "close");
+  const { port, release } = await takePort();
+  await release();
 
   // A variable of the process wins over the one of the file.
   startApi({ PORT: port }, "--env-file=.env.example");
@@ -98,10 +68,8 @@ test("only accepts a deployed environment with NODE_ENV=production", async () =>
 });
 
 test("does not say that it is listening when the port is in use", async () => {
-  const { server, port } = await takePort();
-  onTestFinished(() => {
-    server.close();
-  });
+  const { port, release } = await takePort();
+  onTestFinished(release);
 
   const output = await failToStart({ ...validEnv, PORT: port });
 

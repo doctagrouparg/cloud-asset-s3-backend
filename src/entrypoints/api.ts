@@ -1,9 +1,11 @@
 import { createApp } from "../app.js";
 import { env } from "../config/env.js";
+import { runUntilStopped } from "../shared/shutdown.js";
+import { createStoppableServer } from "../shared/stoppable-server.js";
 
-createApp().listen(env.PORT, (error) => {
-  // Express 5 passes the error here instead of throwing it: for example, when the port is in use.
-  if (error) throw error;
+const { server, stop } = createStoppableServer(createApp());
 
+server.listen(env.PORT, () => {
   console.info(`API listening on port ${env.PORT}`);
 });
+runUntilStopped(stop);
