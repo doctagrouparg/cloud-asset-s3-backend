@@ -41,6 +41,37 @@ Direct dependencies use exact versions, and `pnpm-lock.yaml` is always committed
 | `PORT`         | Port where the API listens                                                                                     |
 | `DATABASE_URL` | PostgreSQL connection. It is a secret                                                                          |
 
+## API
+
+Every route starts with `/api/v1`, and every answer has one of these two shapes:
+
+```json
+{ "data": { "id": "…" }, "meta": {} }
+```
+
+```json
+{
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "Datos inválidos",
+    "requestId": "…",
+    "details": [{ "field": "tags.0.slug", "message": "…" }]
+  }
+}
+```
+
+- `code` never changes, and it is what a program has to look at. `message` is for people: it is in Spanish, and it can change.
+- `requestId` is also in the `X-Request-Id` header of every answer, and in the log of each failure.
+- Only `VALIDATION_ERROR` has `details`. If the body is missing or cannot be read, `field` is `body`.
+
+| In a route                    | Use                                                           |
+| ----------------------------- | ------------------------------------------------------------- |
+| To answer                     | `sendData()`, from `src/shared/responses.ts`                  |
+| To check what the client sent | `schema.parse()`. What is not valid gets a `400`              |
+| To reject a request           | `throw` one of the errors of `src/shared/errors/app-error.ts` |
+
+Any other error gets a `500` that does not say what happened: the log does. To check something that the client did not send, like the answer of another service, use `safeParse()`. With `parse()`, the client would get a `400` for a mistake that is not its own.
+
 ## Image
 
 One image has the five programs, so all of them always run the same version of the code. The name after it says which one to start:
@@ -71,7 +102,7 @@ It runs as `node`, a user without privileges that cannot change the code.
 | `src/lib/`         | Database, Redis, queues and storage                                           |
 | `src/modules/`     | One folder for each module of the API                                         |
 | `src/processing/`  | Image and video processing                                                    |
-| `src/shared/`      | Errors, middlewares, logger and shutdown                                      |
+| `src/shared/`      | Errors, middlewares, format of the answers, logger and shutdown               |
 | `src/generated/`   | Prisma client. `pnpm exec prisma generate` writes it, and it is not committed |
 | `gate/`            | Delivery gate. It runs on Cloudflare, so it is not in the image               |
 | `prisma/`          | Database schema and migrations                                                |
