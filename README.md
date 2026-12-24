@@ -21,7 +21,7 @@ pnpm run dev
 | Command              | What it does                                |
 | -------------------- | ------------------------------------------- |
 | `pnpm run dev`       | Starts the API with the variables of `.env` |
-| `pnpm run lint`      | Checks format and code                      |
+| `pnpm run lint`      | Checks format, code and the Prisma schema   |
 | `pnpm run lint:fix`  | Fixes what can be fixed automatically       |
 | `pnpm run typecheck` | Checks types                                |
 | `pnpm test`          | Runs the tests                              |
@@ -54,6 +54,23 @@ Direct dependencies use exact versions, and `pnpm-lock.yaml` is always committed
 | `gate/`            | Delivery gate. It runs on Cloudflare, so it is not in the image                     |
 | `prisma/`          | Database schema and migrations                                                      |
 | `tests/`           | Tests of the program as a whole. The ones of a single file go next to it            |
+
+## Branches
+
+| Branch          | Use                                   | Enters through                                                             |
+| --------------- | ------------------------------------- | -------------------------------------------------------------------------- |
+| `develop`       | Latest finished work                  | Squash, from `feature/CAS3-ID-description` or `bugfix/CAS3-ID-description` |
+| `release/X.Y.0` | One version. It leaves from `develop` | Squash, from `bugfix/CAS3-ID-description`                                  |
+| `staging`       | The version that is being validated   | Merge commit, from `release/X.Y.0`                                         |
+| `master`        | Released versions                     | Merge commit, from `release/X.Y.0`                                         |
+
+- Nothing is pushed directly to any of them.
+- The pull request title starts with `feat`, `fix`, `refactor`, `test`, `docs` or `chore`. It becomes the commit message on `develop`.
+- A hotfix, `hotfix/CAS3-ID-description`, leaves from `master` and only carries the correction. It goes into `develop` first and, once it was tested there, into `master` and `staging`: always with a merge commit.
+- A version is a `vX.Y.Z` tag on `master`. Once published, it is never moved or deleted: a mistake is fixed in the next version.
+- After each version, `master` is merged into `develop`.
+
+The checks come from [platform-cicd](https://github.com/doctagrouparg/platform-cicd) and are required to merge into these branches.
 
 ## License
 
