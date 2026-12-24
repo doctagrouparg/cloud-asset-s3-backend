@@ -1,8 +1,25 @@
-import express from "express";
+import express, { Router } from "express";
+import { z } from "zod";
+import { NotFoundError } from "./shared/errors/app-error.js";
+import { errorHandler } from "./shared/errors/error-handler.js";
+import { jsonBody } from "./shared/middlewares/json-body.js";
+import { requestId } from "./shared/middlewares/request-id.js";
 
-// Builds the API without opening a port, so that the tests can use it too.
-export const createApp = () => {
+// Builds the API without opening a port, so that the tests can use it too, with their own routes.
+export const createApp = (routes = Router()) => {
+  // The client reads why a value was rejected, so Zod says it in Spanish. By now it has already
+  // checked the environment variables, and what it says about them stays in English.
+  z.config(z.locales.es());
+
   const app = express();
+
+  app.use(requestId);
+  app.use(jsonBody);
+  app.use("/api/v1", routes);
+  app.use(() => {
+    throw new NotFoundError("Ruta no encontrada");
+  });
+  app.use(errorHandler);
 
   return app;
 };
