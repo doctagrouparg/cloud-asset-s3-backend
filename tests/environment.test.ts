@@ -1,22 +1,26 @@
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { takePort } from "./program.js";
 
 // Starts the environment to develop with Docker, so "pnpm test" does not run it: pnpm run
-// test:environment. It is a copy with its own name and port, so the one in use is not touched.
-const folder = await mkdtemp(join(tmpdir(), "cloud-asset-s3-"));
+// test:environment. It is a copy with its own name and ports, so the one in use is not touched.
+const root = await mkdtemp(join(tmpdir(), "cloud-asset-s3-"));
+const folder = join(root, "cloud-asset-s3-backend");
 const { port, release } = await takePort();
+const dashboardPort = await takePort();
 
 const run = async (command: string, ...args: string[]) =>
   (await promisify(execFile)(command, args, { cwd: folder })).stdout.trim();
 const make = (...args: string[]) => run("make", ...args);
 const compose = (...args: string[]) => run("docker", "compose", ...args);
 
-const callApi = async () => (await fetch(`http://localhost:${port}/api/v1`)).text();
+const read = async (address: string) => (await fetch(address)).text();
+const callApi = () => read(`http://localhost:${port}/api/v1`);
 const sql = (query: string) =>
   compose("exec", "-T", "postgres", "psql", "-U", "owner", "-d", "cloud_asset_s3", "-Atc", query);
 const redis = (...args: string[]) => compose("exec", "-T", "redis", "redis-cli", ...args);
@@ -24,20 +28,18 @@ const redis = (...args: string[]) => compose("exec", "-T", "redis", "redis-cli",
 // The first time, it also builds the image.
 vi.setConfig({ testTimeout: 600_000 });
 
-beforeAll(async () => {
-  // What a clone would have, and what is not committed yet.
+// Copies what a clone would have, and what is not committed yet.
+async function copy(from: string, to: string) {
   const args = ["ls-files", "--cached", "--others", "--exclude-standard"];
-  const { stdout } = await promisify(execFile)("git", args);
-  await Promise.all(
-    stdout
-      .trim()
-      .split("\n")
-      .map((file) => cp(file, join(folder, file))),
-  );
-});
+  const { stdout } = await promisify(execFile)("git", args, { cwd: from });
+  const files = stdout.trim().split("\n");
+  await Promise.all(files.map((file) => cp(join(from, file), join(to, file))));
+}
+
+beforeAll(() => copy(".", folder));
 
 afterAll(async () => {
-  await make("reset").finally(() => rm(folder, { recursive: true }));
+  await make("reset").finally(() => rm(root, { recursive: true }));
 }, 60_000);
 
 test("make up says how to create the .env when it is missing", async () => {
@@ -48,7 +50,9 @@ test("make up says how to create the .env when it is missing", async () => {
 
 test("make up says which port is in use, and where to change it", async () => {
   const example = await readFile(join(folder, ".env.example"), "utf8");
-  const env = example.replace(/^PORT=.*/m, `PORT=${port}`);
+  const env = example
+    .replace(/^PORT=.*/m, `PORT=${port}`)
+    .replace(/^DASHBOARD_PORT=.*/m, `DASHBOARD_PORT=${dashboardPort.port}`);
   const name = `COMPOSE_PROJECT_NAME=cloud-asset-s3-test-${port}\n`;
   await writeFile(join(folder, ".env"), env + name);
 
@@ -57,10 +61,10 @@ test("make up says which port is in use, and where to change it", async () => {
   });
 });
 
-test("make up starts everything", async () => {
+test("make up starts everything, and says that the dashboard is missing", async () => {
   await release();
 
-  await make("up");
+  expect(await make("up")).toContain("clone cloud-asset-s3-frontend next to this folder");
 
   expect(await callApi()).toContain("NOT_FOUND");
   const services = await compose("ps", "--all", "--format={{.Service}} {{.State}} {{.ExitCode}}");
@@ -171,4 +175,84 @@ test("the data survives make down, but not make reset", async () => {
 
   expect(await sql("SELECT to_regclass('kept')")).toBe("");
   expect(await redis("GET", "kept")).toBe("");
+});
+
+// It is in another repository. If it is not next to this one, these are skipped.
+const dashboardCode = "../cloud-asset-s3-frontend";
+
+describe.runIf(existsSync(dashboardCode))("with the dashboard next to this folder", () => {
+  const dashboardFolder = join(root, "cloud-asset-s3-frontend");
+  const host = `admin.localhost:${dashboardPort.port}`;
+  const canReach = (service: string, address: string, port: string) =>
+    compose("exec", "-T", service, "nc", "-z", "-w", "2", address, port).then(
+      () => true,
+      () => false,
+    );
+
+  beforeAll(() => copy(dashboardCode, dashboardFolder));
+
+  test("make up says when its port is in use, and where to change it", async () => {
+    await expect(make("up")).rejects.toMatchObject({
+      stderr: expect.stringContaining("change DASHBOARD_PORT in .env"),
+    });
+  });
+
+  test("make up also starts it, and the API answers in the same address", async () => {
+    await dashboardPort.release();
+
+    expect(await make("up")).toContain(`The dashboard answers at http://${host}`);
+
+    expect(await read(`http://${host}`)).toContain("cloud-asset-s3");
+    expect(await read(`http://${host}/api/v1/no-existe`)).toContain("NOT_FOUND");
+  });
+
+  test("a change is there as soon as it is saved", async () => {
+    // Where the browser waits for it, so that nobody has to load the page again.
+    const socket = new WebSocket(`ws://${host}/_next/hmr`);
+    await vi.waitFor(() => expect(socket.readyState).toBe(WebSocket.OPEN), { timeout: 10_000 });
+    socket.close();
+
+    const page = 'export default () => "Recién cambiado";';
+    await writeFile(join(dashboardFolder, "app/page.tsx"), page);
+
+    await vi.waitFor(
+      async () => expect(await read(`http://${host}`)).toContain("Recién cambiado"),
+      { timeout: 10_000 },
+    );
+  });
+
+  test("it reaches the API", async () => {
+    expect(await canReach("dashboard", "api", "3000")).toBe(true);
+  });
+
+  test.for([
+    ["postgres", "5432"],
+    ["redis", "6379"],
+  ] as const)(
+    "it does not reach %s, neither by its name nor by its IP address",
+    async ([name, port]) => {
+      const hosts = await compose("exec", "-T", "api", "getent", "hosts", name);
+      const address = hosts.split(" ")[0] ?? "";
+
+      expect(await canReach("api", address, port)).toBe(true);
+      expect(await canReach("dashboard", address, port)).toBe(false);
+      expect(await canReach("dashboard", name, port)).toBe(false);
+    },
+  );
+
+  test("without the API it still opens, and what asks for the API does not wait", async () => {
+    await compose("stop", "api");
+
+    expect((await fetch(`http://${host}`)).status).toBe(200);
+    const signal = AbortSignal.timeout(5_000);
+    const { status } = await fetch(`http://${host}/api/v1`, { signal });
+    expect([502, 504]).toContain(status);
+  });
+
+  test("make down also stops it, even if its folder is not there any more", async () => {
+    // As if it was missing. If it is really moved, Docker for Mac never lets anybody delete it.
+    await make("down", "dashboard=");
+
+    expect(await compose("ps", "--all", "--quiet")).toBe("");
+  });
 });
