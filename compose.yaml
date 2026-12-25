@@ -45,6 +45,7 @@ services:
     environment:
       # Inside it is always this one. The one of .env is for this machine.
       PORT: 3000
+      MEDIA_URL: http://media.localhost:${MEDIA_PORT:?copy its line from .env.example to .env}
     ports:
       - "127.0.0.1:${PORT:?copy its line from .env.example to .env}:3000"
     networks:
@@ -121,6 +122,36 @@ services:
       start_period: 10s
       start_interval: 1s
 
+  # The delivery gate, and also the storage: both are the same engine, so the gate reads what the
+  # programs upload.
+  gate:
+    image: cloud-asset-s3-gate:development
+    build: gate
+    command: pnpm run dev --persist-to /storage
+    logging: *logging
+    ports:
+      - "127.0.0.1:${MEDIA_PORT:?copy its line from .env.example to .env}:8787"
+    volumes:
+      - ./gate:/app
+      - gate_node_modules:/app/node_modules
+      - storage:/storage
+    networks:
+      default:
+        aliases:
+          # The storage only answers to a name that ends in .localhost.
+          - media.localhost
+    healthcheck:
+      # It answers 404 to everything.
+      test:
+        - CMD
+        - node
+        - --eval
+        - "fetch('http://localhost:8787').then(({ status }) => process.exit(status === 404 ? 0 : 1))"
+      # It logs each request, and this is one.
+      interval: 1m
+      start_period: 30s
+      start_interval: 1s
+
   # It is in another repository. If it is not next to this one, the Makefile leaves these two out.
   dashboard:
     profiles:
@@ -133,8 +164,7 @@ services:
     environment:
       APP_ENV: local
       API_INTERNAL_URL: http://api:3000
-      # Nothing answers there yet.
-      MEDIA_URL: http://localhost:8787
+      MEDIA_URL: http://media.localhost:${MEDIA_PORT:?copy its line from .env.example to .env}
     logging: *logging
     volumes:
       - ../cloud-asset-s3-frontend:/app
@@ -187,5 +217,7 @@ volumes:
   temp:
   postgres:
   redis:
+  gate_node_modules:
+  storage:
   dashboard_node_modules:
   dashboard_next:

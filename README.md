@@ -28,16 +28,17 @@ make up
 | ---------------------------- | ------------------------------------------------------------------------- |
 | http://admin.localhost       | The dashboard and, under `/api/`, the API. The browser only uses this one |
 | http://localhost:3000/api/v1 | The API alone                                                             |
+| http://media.localhost:8787  | The [delivery gate](#files). For now it answers `404` to everything       |
 
 When a change is saved, the programs start again on their own, and the browser shows the ones of the dashboard. If its repository is missing, the rest starts the same.
 
-| Command         | What it does                                                    |
-| --------------- | --------------------------------------------------------------- |
-| `make up`       | Starts the five programs, PostgreSQL, Redis and the dashboard   |
-| `make logs api` | Shows what a service says. Without a name, what all of them say |
-| `make sh api`   | Opens a terminal inside a service                               |
-| `make down`     | Stops everything. The data is still there the next time         |
-| `make reset`    | Stops everything and deletes the data                           |
+| Command         | What it does                                                                     |
+| --------------- | -------------------------------------------------------------------------------- |
+| `make up`       | Starts the five programs, PostgreSQL, Redis, the delivery gate and the dashboard |
+| `make logs api` | Shows what a service says. Without a name, what all of them say                  |
+| `make sh api`   | Opens a terminal inside a service                                                |
+| `make down`     | Stops everything. The data is still there the next time                          |
+| `make reset`    | Stops everything and deletes the data                                            |
 
 - After a `git pull` in either repository, or after a change in `.env`, run `make up` again: the data stays. If `.env.example` has new variables, copy them to your `.env` first.
 - If it says that a service is unhealthy or did not complete, `make logs` with its name says why.
@@ -76,6 +77,7 @@ The programs check theirs when they start. If one is missing or is not valid, th
 | `NODE_ENV`           | `production` in the three deployed environments, and the image already has it. If it is missing, `development` |
 | `PORT`               | Port where the API listens. With `make up`, the one of your machine                                            |
 | `DASHBOARD_PORT`     | Port of the dashboard on your machine. Only `make up` uses it                                                  |
+| `MEDIA_PORT`         | The same, for the delivery gate                                                                                |
 | `DATABASE_URL`       | PostgreSQL connection. It is a secret                                                                          |
 | `DATABASE_OWNER_URL` | The same database, with the user that can change the tables. It is a secret, and only `migrate` needs it       |
 | `REDIS_URL`          | Redis connection. It is a secret                                                                               |
@@ -103,6 +105,29 @@ It writes the SQL in `prisma/migrations/`, without running it. Read it before go
 
 - Once a migration ran in a server, it is never changed. The correction is another migration.
 - If one fails, `migrate` ends with an error that says which one and why, and applies no more. What it did before failing stays in the database. Undo it by hand, and then mark it, so that `migrate` tries it again: `pnpm exec prisma migrate resolve --rolled-back` with its name.
+
+## Files
+
+The files are in a private bucket of Cloudflare R2. The programs use it with the API of S3, and the delivery gate, in `gate/`, hands them over. It is a program for Cloudflare Workers, and for now it has nothing to hand over.
+
+On your machine nothing talks to Cloudflare. `make up` starts the local engine of Workers, which runs the gate and is also the storage: what the programs upload is what the gate reads. Its files are at http://media.localhost:8787/cdn-cgi/explorer, and this uploads one. It asks for the password, which is `local`:
+
+```bash
+curl --aws-sigv4 aws:amz:auto:s3 --user local --upload-file photo.webp \
+  http://media.localhost:8787/cdn-cgi/local/r2/s3/cloud-asset-s3-local/photo.webp
+```
+
+| Variable                                   | What it is                                                               |
+| ------------------------------------------ | ------------------------------------------------------------------------ |
+| `R2_ENDPOINT`, `R2_BUCKET`                 | Where the storage is, and its bucket                                     |
+| `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | Its key. It is a secret                                                  |
+| `MEDIA_URL`                                | Address of the gate, for the browsers. With `make up`, it is already set |
+
+- No program reads them yet, so none of them checks them when it starts.
+- The storage only answers to `localhost`, or to a name that ends in `.localhost`. So inside the containers it is `media.localhost`, and not `gate`.
+- The API of S3 of the local engine is still experimental, and an update of `wrangler` could change it. The tests of the gate would say so.
+
+The gate is another package, with its own dependencies. Its scripts are `pnpm run typecheck`, `pnpm test` and `pnpm run lint`, which checks `wrangler.jsonc`. They run in `make sh gate` or, outside, in `gate/`. The format is checked by the `lint` of the backend.
 
 ## First administrator
 
@@ -268,18 +293,18 @@ It runs the checks again, builds the image and leaves it in `ghcr.io/doctagroupa
 
 ## Structure
 
-| Folder             | What goes in it                                                          |
-| ------------------ | ------------------------------------------------------------------------ |
-| `src/entrypoints/` | One file for each program. `src/main.ts` starts them by their name       |
-| `src/config/`      | Environment variables                                                    |
-| `src/lib/`         | Database, Redis, queues, storage and health                              |
-| `src/modules/`     | One folder for each module of the API                                    |
-| `src/processing/`  | Image and video processing                                               |
-| `src/shared/`      | Errors, middlewares, format of the answers, logger and shutdown          |
-| `src/generated/`   | Prisma client. `pnpm run generate` writes it, and it is not committed    |
-| `gate/`            | Delivery gate. It runs on Cloudflare, so it is not in the image          |
-| `prisma/`          | Database schema and migrations                                           |
-| `tests/`           | Tests of the program as a whole. The ones of a single file go next to it |
+| Folder             | What goes in it                                                           |
+| ------------------ | ------------------------------------------------------------------------- |
+| `src/entrypoints/` | One file for each program. `src/main.ts` starts them by their name        |
+| `src/config/`      | Environment variables                                                     |
+| `src/lib/`         | Database, Redis, queues, storage and health                               |
+| `src/modules/`     | One folder for each module of the API                                     |
+| `src/processing/`  | Image and video processing                                                |
+| `src/shared/`      | Errors, middlewares, format of the answers, logger and shutdown           |
+| `src/generated/`   | Prisma client. `pnpm run generate` writes it, and it is not committed     |
+| `gate/`            | [Delivery gate](#files). It runs on Cloudflare, so it is not in the image |
+| `prisma/`          | Database schema and migrations                                            |
+| `tests/`           | Tests of the program as a whole. The ones of a single file go next to it  |
 
 ## Modules
 

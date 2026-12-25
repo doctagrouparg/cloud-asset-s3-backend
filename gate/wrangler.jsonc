@@ -1,0 +1,19 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "cloud-asset-s3-gate",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-17",
+  // Without this, each command tells Cloudflare that it ran.
+  "send_metrics": false,
+  "r2_buckets": [
+    {
+      "binding": "MEDIOS",
+      "bucket_name": "cloud-asset-s3-local",
+      "local_dev": {
+        // On each machine, this bucket is also the storage of the backend: with this, the same
+        // engine that runs the gate shows it with the API of S3. These are the ones of .env.example.
+        "experimental_s3_credentials": { "accessKeyId": "local", "secretAccessKey": "local" }
+      }
+    }
+  ]
+}

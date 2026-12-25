@@ -1,0 +1,9 @@
+# Without this file, pnpm would take this folder as part of the backend.
+saveExact: true
+
+# These want to run a script when they are installed. None of them needs it, and the shared
+# checks do not run it either.
+allowBuilds:
+  esbuild: false
+  sharp: false
+  workerd: false

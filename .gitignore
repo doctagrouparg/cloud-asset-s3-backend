@@ -13,3 +13,7 @@ coverage/
 
 # System files
 .DS_Store
+
+# What the engine of the delivery gate creates
+.wrangler/
+worker-configuration.d.ts
