@@ -2,7 +2,7 @@
 
 API, workers, scheduler, migrations and delivery gate of cloud-asset-s3, the media asset management, optimization, and delivery platform for images and video.
 
-> Work in progress: the five programs start, but only `migrate` has something to do.
+> Work in progress: the five programs start, but only `migrate` has something to do. The [first administrator](#first-administrator) can be created, but there is no way to sign in yet.
 
 > This repository is public. It holds no keys, addresses, domains or client names, and that includes the tests and `.env.example`.
 
@@ -47,17 +47,18 @@ When a change is saved, the programs start again on their own, and the browser s
 
 The scripts run inside, in `make sh api`:
 
-| Command               | What it does                                                   |
-| --------------------- | -------------------------------------------------------------- |
-| `pnpm run lint`       | Checks format, code and the Prisma schema                      |
-| `pnpm run lint:fix`   | Fixes what can be fixed automatically                          |
-| `pnpm run typecheck`  | Checks types                                                   |
-| `pnpm test`           | Runs the tests                                                 |
-| `pnpm run build`      | Compiles to `dist/`                                            |
-| `pnpm run dev`        | Starts a program and watches `src/`. `make up` already runs it |
-| `pnpm run generate`   | Writes the Prisma client. What needs it already runs it        |
-| `pnpm run db:migrate` | Creates and applies the [migrations](#database)                |
-| `pnpm add`            | Adds a dependency                                              |
+| Command                 | What it does                                                   |
+| ----------------------- | -------------------------------------------------------------- |
+| `pnpm run lint`         | Checks format, code and the Prisma schema                      |
+| `pnpm run lint:fix`     | Fixes what can be fixed automatically                          |
+| `pnpm run typecheck`    | Checks types                                                   |
+| `pnpm test`             | Runs the tests                                                 |
+| `pnpm run build`        | Compiles to `dist/`                                            |
+| `pnpm run dev`          | Starts a program and watches `src/`. `make up` already runs it |
+| `pnpm run generate`     | Writes the Prisma client. What needs it already runs it        |
+| `pnpm run db:migrate`   | Creates and applies the [migrations](#database)                |
+| `pnpm run create-admin` | Creates the [first administrator](#first-administrator)        |
+| `pnpm add`              | Adds a dependency                                              |
 
 The tests use a real PostgreSQL and a real Redis, with databases and queues of their own. Inside the containers, they are the ones of `make up`. Outside, they start others with Docker, and delete them at the end.
 
@@ -102,6 +103,20 @@ It writes the SQL in `prisma/migrations/`, without running it. Read it before go
 
 - Once a migration ran in a server, it is never changed. The correction is another migration.
 - If one fails, `migrate` ends with an error that says which one and why, and applies no more. What it did before failing stays in the database. Undo it by hand, and then mark it, so that `migrate` tries it again: `pnpm exec prisma migrate resolve --rolled-back` with its name.
+
+## First administrator
+
+Nobody can sign up, so the first `SUPER_ADMIN` is created by hand, with a command that only works while there is none:
+
+| Where           | Command                                                                     |
+| --------------- | --------------------------------------------------------------------------- |
+| On your machine | `pnpm run create-admin admin@ejemplo.test`, in `make sh api`                |
+| In a server     | `docker compose exec api node dist/main.js create-admin admin@ejemplo.test` |
+
+It asks for the name and, twice, for the password, which is not shown. The password is never an argument: it would stay in the history of the terminal.
+
+- A password has 12 characters or more, and is not one of the most common ones. Nothing else is asked, like numbers or symbols.
+- The database only keeps its hash, made with Argon2id. `src/modules/users/passwords.ts` has its parameters.
 
 ## Queues
 
@@ -221,6 +236,8 @@ docker run --rm --env-file .env --publish 3000:3000 cloud-asset-s3-backend api
 | `video-worker` | Queue of videos                                           |
 | `scheduler`    | Scheduled tasks, webhooks, access logs and maintenance    |
 | `migrate`      | Migrations. It runs once for each deployment, and it ends |
+
+A person runs one more by hand, `create-admin`, for the [first administrator](#first-administrator).
 
 When Docker stops a program, it accepts nothing else and finishes what is in progress, for up to 30 seconds. All of them run as `node`, a user without privileges that cannot change the code.
 

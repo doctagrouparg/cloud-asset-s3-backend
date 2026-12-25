@@ -45,5 +45,6 @@ USER node
 # The tag of the image, for the log. It changes in every build, so it goes last.
 ARG APP_VERSION
 ENV APP_VERSION=$APP_VERSION
-# The name of the program goes after it: api, image-worker, video-worker, scheduler or migrate.
+# The name of the program goes after it: api, image-worker, video-worker, scheduler, migrate or
+# create-admin.
 ENTRYPOINT ["tini", "--", "node", "dist/main.js"]
