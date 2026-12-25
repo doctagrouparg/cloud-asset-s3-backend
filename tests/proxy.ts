@@ -2,10 +2,10 @@ import { once } from "node:events";
 import { type AddressInfo, connect, createServer, type Socket } from "node:net";
 import { pipeline } from "node:stream";
 
-// Stands between a program and Redis. Turning it off is like turning Redis off, but only for that
-// program: the tests of the other files use the same Redis at the same time.
-export async function startRedisProxy(redisUrl: string) {
-  const { hostname, port } = new URL(redisUrl);
+// Stands between a program and PostgreSQL or Redis. Turning it off is like turning them off, but
+// only for that program: the tests of the other files use the same ones at the same time.
+export async function startProxy(target: string) {
+  const { hostname, port } = new URL(target);
   const clients = new Set<Socket>();
   const proxy = createServer((client) => {
     clients.add(client);
@@ -15,7 +15,7 @@ export async function startRedisProxy(redisUrl: string) {
   const { port: proxyPort } = proxy.address() as AddressInfo;
 
   return {
-    url: `redis://localhost:${proxyPort}`,
+    url: Object.assign(new URL(target), { hostname: "localhost", port: proxyPort }).href,
     async turnOff() {
       proxy.close();
       for (const client of clients) client.destroy();

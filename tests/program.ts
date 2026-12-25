@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { type AddressInfo, createServer } from "node:net";
+import { tmpdir } from "node:os";
 import { expect, inject, onTestFinished, vi } from "vitest";
 
 // What the programs need to start, with the PostgreSQL and the Redis of the tests.
@@ -9,6 +10,7 @@ export const localEnv = () => ({
   PORT: "3000",
   DATABASE_URL: inject("database").appUrl,
   REDIS_URL: inject("redisUrl"),
+  TEMP_DIR: tmpdir(),
 });
 
 // What every line of the log has.
@@ -55,10 +57,10 @@ export function start(args: string[], env: Record<string, string> = {}, cwd = ".
       ),
     isRunning: () => child.exitCode === null && child.signalCode === null,
     kill: (signal: NodeJS.Signals) => child.kill(signal),
-    // Waits until it ends, and checks how.
-    async endsWith(exitCode: number) {
+    // Waits until it ends, and checks how: with an exit code, or because of a signal.
+    async endsWith(expected: number | NodeJS.Signals) {
       const [code, signal] = await ended;
-      expect(signal ?? code, program.output).toBe(exitCode);
+      expect(signal ?? code, program.output).toBe(expected);
     },
   };
   const ended = once(child, "close");

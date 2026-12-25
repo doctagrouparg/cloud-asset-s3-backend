@@ -32,6 +32,9 @@ COPY . .
 RUN pnpm run build
 
 FROM base
+# Linux does not let the first process of a container kill itself, and a program that is stuck has
+# to do it. So the first one is this.
+RUN apk add --no-cache tini
 ENV NODE_ENV=production
 COPY package.json ./
 COPY --from=dependencies /app/node_modules ./node_modules
@@ -43,4 +46,4 @@ USER node
 ARG APP_VERSION
 ENV APP_VERSION=$APP_VERSION
 # The name of the program goes after it: api, image-worker, video-worker, scheduler or migrate.
-ENTRYPOINT ["node", "dist/main.js"]
+ENTRYPOINT ["tini", "--", "node", "dist/main.js"]

@@ -3,14 +3,15 @@ import { logger } from "../../src/shared/logger.js";
 import { runUntilStopped } from "../../src/shared/shutdown.js";
 import { createStoppableServer } from "../../src/shared/stoppable-server.js";
 
-// Stops like the API, but it answers after a while in /slow and never in any other route, and it
-// has less time to finish.
+// Stops like the API, but it answers after a while in /slow, gets stuck in /stuck and never answers
+// in any other route. It also has less time to finish, and to be stuck.
 const { server, stop } = createStoppableServer((request, response) => {
-  if (request.url === "/slow") setTimeout(() => response.end("done"), 500);
   logger.info(`Received ${request.url}`);
+  if (request.url === "/slow") setTimeout(() => response.end("done"), 500);
+  while (request.url === "/stuck");
 });
 
 server.listen(0, () => {
   logger.info(`Listening on port ${(server.address() as AddressInfo).port}`);
 });
-runUntilStopped(stop, 1_500);
+runUntilStopped(stop, 1_500, 3_000);
