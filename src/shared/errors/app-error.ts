@@ -5,39 +5,53 @@ export interface ErrorDetail {
   message: string;
 }
 
+// The status of each code. The contract also takes it from here.
+export const statusOf = {
+  VALIDATION_ERROR: 400,
+  UNAUTHORIZED: 401,
+  NOT_FOUND: 404,
+  CONFLICT: 409,
+  INTERNAL_ERROR: 500,
+} as const;
+
+export type ErrorCode = keyof typeof statusOf;
+
 // An error that the client can do something about. Any other one is a failure of the API.
 export class AppError extends Error {
   constructor(
     message: string,
-    readonly statusCode: number,
     // The SDK and the dashboard decide what to do by the code, so it never changes. The message can.
-    readonly code: string,
+    readonly code: ErrorCode,
     readonly details?: ErrorDetail[],
   ) {
     super(message);
+  }
+
+  get statusCode() {
+    return statusOf[this.code];
   }
 }
 
 export class ValidationError extends AppError {
   constructor(details: ErrorDetail[]) {
-    super("Datos inválidos", 400, "VALIDATION_ERROR", details);
+    super("Datos inválidos", "VALIDATION_ERROR", details);
   }
 }
 
 export class UnauthorizedError extends AppError {
   constructor(message: string) {
-    super(message, 401, "UNAUTHORIZED");
+    super(message, "UNAUTHORIZED");
   }
 }
 
 export class NotFoundError extends AppError {
   constructor(message = "Recurso no encontrado") {
-    super(message, 404, "NOT_FOUND");
+    super(message, "NOT_FOUND");
   }
 }
 
 export class ConflictError extends AppError {
   constructor(message: string) {
-    super(message, 409, "CONFLICT");
+    super(message, "CONFLICT");
   }
 }

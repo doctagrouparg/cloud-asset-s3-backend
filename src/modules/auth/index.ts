@@ -26,3 +26,7 @@ export const createAuthModule = ({ db, now = () => new Date() }: Needs) => {
 
   return { router: createAuthRouter(createAuthController(service), createRequireSession(service)) };
 };
+
+// For the contract.
+export { authPaths } from "./auth.schemas.js";
+export { sessionCookieName } from "./session-cookie.js";

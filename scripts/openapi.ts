@@ -1,0 +1,38 @@
+import { writeFile } from "node:fs/promises";
+import { createDocument, type ZodOpenApiPathsObject } from "zod-openapi";
+import { authPaths, sessionCookieName } from "../src/modules/auth/index.js";
+
+// The ones of each module. /health and /ready are not here: only Docker uses them.
+export const paths = { ...authPaths } satisfies ZodOpenApiPathsObject;
+
+// The contract of the API: what each route receives and what it answers. The types of the dashboard
+// and of the SDK come from it.
+export const createContract = () =>
+  createDocument(
+    {
+      openapi: "3.1.0",
+      // The version of the addresses, /api/v1. The one of the code changes without changing this.
+      info: { title: "cloud-asset-s3", version: "1" },
+      servers: [{ url: "/api/v1" }],
+      components: {
+        securitySchemes: {
+          session: { type: "apiKey", in: "cookie", name: sessionCookieName },
+        },
+      },
+      paths,
+    },
+    {
+      override: ({ jsonSchema, io }) => {
+        // A new field in an answer breaks nobody, so the contract cannot say that there is no other.
+        if (io === "output") delete jsonSchema.additionalProperties;
+        // The format is enough, and Zod can change how it checks it.
+        if (jsonSchema.format) delete jsonSchema.pattern;
+      },
+    },
+  );
+
+export const contractFile = new URL("../openapi.json", import.meta.url);
+export const toText = (contract: object) => `${JSON.stringify(contract, null, 2)}\n`;
+
+// The tests import this file too.
+if (import.meta.main) await writeFile(contractFile, toText(createContract()));
