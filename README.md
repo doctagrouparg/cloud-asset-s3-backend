@@ -131,6 +131,7 @@ Every route starts with `/api/v1`, and every answer has one of these two shapes:
 
 - `code` never changes, and it is what a program has to look at. `message` is for people: it is in Spanish, and it can change.
 - `requestId` is also in the `X-Request-Id` header of every answer, and in the log of each failure.
+- Every answer has the security headers of [Helmet](https://helmet.js.org), with its default values. Nginx does not have to add them: they would arrive twice.
 - Only `VALIDATION_ERROR` has `details`. If the body is missing or cannot be read, `field` is `body`.
 
 | In a route                    | Use                                                           |

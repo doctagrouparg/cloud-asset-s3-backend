@@ -1,4 +1,5 @@
 import express, { Router } from "express";
+import helmet from "helmet";
 import { z } from "zod";
 import { NotFoundError } from "./shared/errors/app-error.js";
 import { errorHandler } from "./shared/errors/error-handler.js";
@@ -12,7 +13,11 @@ export const createApp = (routes = Router()) => {
   z.config(z.locales.es());
 
   const app = express();
+  // helmet() also does it, but Express answers by itself when it cannot read the address.
+  app.disable("x-powered-by");
 
+  // It goes first, so that the errors have its headers too.
+  app.use(helmet());
   app.use(requestId);
   app.use(jsonBody);
   app.use("/api/v1", routes);
