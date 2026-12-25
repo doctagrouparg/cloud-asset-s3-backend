@@ -1,3 +1,5 @@
+import { logger } from "./logger.js";
+
 const signals = ["SIGTERM", "SIGINT"] as const;
 
 // Keeps the program running until Docker or Ctrl+C ask it to end. Then it waits for "stop", which
@@ -10,11 +12,9 @@ export const runUntilStopped = (stop = async () => {}, timeoutMs = 30_000) => {
     // From here on, another Ctrl+C ends the program at once.
     for (const name of signals) process.off(name, shutDown);
 
-    console.info(`${signal} received: finishing what is in progress`);
+    logger.info(`${signal} received: finishing what is in progress`);
     setTimeout(() => {
-      console.error(
-        `Something was still in progress after ${timeoutMs / 1000} seconds: it was cut`,
-      );
+      logger.error(`Something was still in progress after ${timeoutMs / 1000} seconds: it was cut`);
       process.exit(1);
     }, timeoutMs);
 

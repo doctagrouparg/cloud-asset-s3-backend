@@ -66,6 +66,7 @@ The programs check theirs when they start. If one is missing or is not valid, th
 | `DATABASE_URL`       | PostgreSQL connection. It is a secret                                                                          |
 | `DATABASE_OWNER_URL` | The same database, with the user that can change the tables. It is a secret, and only `migrate` needs it       |
 | `REDIS_URL`          | Redis connection. It is a secret                                                                               |
+| `APP_VERSION`        | Version that the [logs](#logs) show. Nobody sets it here: the image has it since it is [built](#image)         |
 
 ## Database
 
@@ -99,12 +100,13 @@ const images = createQueue<"assetId">("images");
 await images.add("process", { assetId }, { jobId: assetId });
 
 // In the program that does it, in src/entrypoints/.
-await runWorkers("image-worker", (connection) => [
-  new Worker<JobData<"assetId">>("images", (job) => processImage(job.data.assetId), { connection }),
+await runWorkers(() => [
+  createWorker<"assetId">("images", (job) => processImage(job.data.assetId)),
 ]);
 ```
 
 - A job only carries identifiers, and its worker looks for the rest in the database. With anything else, the code does not compile.
+- `add()` puts the `requestId` in the job, so that the [logs](#logs) of its worker have it too. `addBulk()` does not.
 - Always give a job the same `jobId`. If Redis does not answer, `add()` fails after two seconds, but the job may still get there later. Redis ignores the ones that it already has.
 - A worker that is asked to stop finishes its job and takes no other. If it dies, another one does the job again about a minute later, so doing it twice cannot change the result.
 - If Redis is off, the workers wait for it, and the API still answers whatever does not need a queue.
@@ -130,7 +132,7 @@ Every route starts with `/api/v1`, and every answer has one of these two shapes:
 ```
 
 - `code` never changes, and it is what a program has to look at. `message` is for people: it is in Spanish, and it can change.
-- `requestId` is also in the `X-Request-Id` header of every answer, and in the log of each failure.
+- `requestId` is also in the `X-Request-Id` header of every answer, and in the [logs](#logs).
 - Every answer has the security headers of [Helmet](https://helmet.js.org), with its default values. Nginx does not have to add them: they would arrive twice.
 - Only `VALIDATION_ERROR` has `details`. If the body is missing or cannot be read, `field` is `body`.
 
@@ -141,6 +143,39 @@ Every route starts with `/api/v1`, and every answer has one of these two shapes:
 | To reject a request           | `throw` one of the errors of `src/shared/errors/app-error.ts` |
 
 Any other error gets a `500` that does not say what happened: the log does. To check something that the client did not send, like the answer of another service, use `safeParse()`. With `parse()`, the client would get a `400` for a mistake that is not its own.
+
+## Logs
+
+The programs log with `logger`, from `src/shared/logger.ts`. Every line is a JSON:
+
+```json
+{
+  "level": "info",
+  "time": "2026-12-25T15:04:05.678Z",
+  "service": "image-worker",
+  "version": "develop-aabb001-152",
+  "requestId": "…",
+  "assetId": "…",
+  "jobId": "…",
+  "queue": "images",
+  "ms": 1250,
+  "msg": "Job completed"
+}
+```
+
+With the `requestId` that a client got, `make logs | grep` shows its request, the reason of its error and the jobs that it added. What does not come from a request has an ID of its own: the one of the job, for a scheduled task, or one for each time that a program starts.
+
+| To                                                        | Use                                              |
+| --------------------------------------------------------- | ------------------------------------------------ |
+| Log something                                             | `logger.info({ assetId }, "Asset hidden")`       |
+| Log an error                                              | `logger.error({ err: error }, "Cannot hide it")` |
+| Add the project to all the lines that a request still has | `addIds({ projectId })`                          |
+
+The requests and the jobs already log how they end. Of a request, only its method, its path, its status and how long it took.
+
+No line shows a password, a key, a token, a cookie, an email, or the name or the content of a file. `src/shared/hide-secrets.ts` has the list of what it hides: by the name of the property that has it, or by its shape in the middle of a text. So the data goes in the object, never in the text: in `"Cannot open ana.jpg"`, nothing says that it is the name of a file.
+
+On your machine, Docker keeps up to 30 MB of each service, and deletes the oldest.
 
 ## Image
 
@@ -163,6 +198,8 @@ When Docker stops a program, it accepts nothing else and finishes what is in pro
 
 It runs as `node`, a user without privileges that cannot change the code.
 
+To build it with the version that its logs show, add `--build-arg APP_VERSION=…`. Without it, they say `unknown`.
+
 ## Publish the image
 
 Merging does not publish anything. A person does it, in **Actions → Deploy → Run workflow**. The branch and the environment have to be the same one, `develop` or `staging`: if they are not, it is rejected and nothing is built.
@@ -176,6 +213,7 @@ It runs the checks again, builds the image and leaves it in `ghcr.io/doctagroupa
 
 - The tag has the commit and the number of the run, so it is never written twice. The one of `staging` also has the version of its release: without a release, it is rejected too.
 - For now it does not deploy: there is no server yet.
+- For now its logs say that its version is `unknown`: platform-cicd does not pass it yet.
 - The package is private. To download an image, a server logs in with a token that can only read packages (`read:packages`).
 
 ## Structure

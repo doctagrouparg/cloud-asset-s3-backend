@@ -14,6 +14,7 @@ const env = { ...localEnv(), REDIS_URL: redis.url };
 // The queues take REDIS_URL from the environment as soon as they are imported.
 for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
 const { createQueue } = await import("../src/lib/queues.js");
+const { currentIds, logger } = await import("../src/shared/logger.js");
 
 vi.setConfig({ testTimeout: 20_000 });
 
@@ -30,22 +31,25 @@ function createTestQueue() {
     add: (id: string) => queue.add("test", { assetId: id }, { jobId: id }),
     count: () => queue.getJobCounts("waiting", "active", "completed"),
     startWorker: ({ url = redisUrl, jobMs = 0, lockMs = 30_000 }) =>
-      start(["tests/fixtures/queue-worker.ts", name, String(jobMs), String(lockMs)], {
+      start(["tests/fixtures/queue-worker.ts", "worker", name, String(jobMs), String(lockMs)], {
         ...env,
         REDIS_URL: url,
       }),
   };
 }
 
-const waitFor = (program: { output: string }, text: string) =>
-  vi.waitFor(() => expect(program.output).toContain(text), { timeout: 10_000 });
+// A line of the log that says this, about this job.
+const says = (text: string, id?: string) => (line: Record<string, unknown>) =>
+  `${line.msg}`.includes(text) && line.jobId === id;
 
 test("a job only carries identifiers", async () => {
   const { queue, add } = createTestQueue();
   await add("one");
 
   const client = await queue.getBackend().client;
-  expect(await client.hget(queue.toKey("one"), "data")).toBe('{"assetId":"one"}');
+  const data = JSON.parse(`${await client.hget(queue.toKey("one"), "data")}`);
+  // The one of the request goes with it, to find both in the log.
+  expect(data).toEqual({ assetId: "one", requestId: currentIds().requestId });
 });
 
 test("when it is asked to stop, a worker finishes its job and takes no other", async () => {
@@ -53,13 +57,13 @@ test("when it is asked to stop, a worker finishes its job and takes no other", a
   await add("one");
   await add("two");
   const worker = startWorker({ jobMs: 1_000 });
-  await waitFor(worker, "Took one");
+  await worker.logs(says("Job started", "one"));
 
   worker.kill("SIGTERM");
   await worker.endsWith(0);
 
-  expect(worker.output).toContain("Finished one");
-  expect(worker.output).not.toContain("Took two");
+  expect(worker.lines().some(says("Job completed", "one"))).toBe(true);
+  expect(worker.lines().some(says("Job started", "two"))).toBe(false);
   expect(await count()).toEqual({ waiting: 1, active: 0, completed: 1 });
 });
 
@@ -67,10 +71,11 @@ test("when a worker dies, another one does its job", async () => {
   const { add, count, startWorker } = createTestQueue();
   await add("one");
   const dead = startWorker({ jobMs: 60_000, lockMs: 1_000 });
-  await waitFor(dead, "Took one");
+  await dead.logs(says("Job started", "one"));
   dead.kill("SIGKILL");
 
-  await waitFor(startWorker({ lockMs: 1_000 }), "Finished one");
+  const another = startWorker({ lockMs: 1_000 });
+  expect(await another.logs(says("Job started", "one"))).toMatchObject({ attempt: 2 });
 
   await vi.waitFor(async () => {
     expect(await count()).toEqual({ waiting: 0, active: 0, completed: 1 });
@@ -82,24 +87,24 @@ test("a worker waits for Redis, and carries on by itself each time that it is ba
   const itsRedis = await startRedisProxy(redisUrl);
   await itsRedis.turnOff();
   const worker = startWorker({ url: itsRedis.url });
-  await waitFor(worker, "Redis: ECONNREFUSED");
-  expect(worker.output).not.toContain("started");
+  await worker.logs(says("Redis: ECONNREFUSED"));
+  expect(worker.lines().some(says("Started"))).toBe(false);
 
   await itsRedis.turnOn();
   await add("one");
-  await waitFor(worker, "Finished one");
+  await worker.logs(says("Job completed", "one"));
 
   worker.output = "";
   await itsRedis.turnOff();
-  await waitFor(worker, "Redis: ECONNREFUSED");
+  await worker.logs(says("Redis: ECONNREFUSED"));
   await itsRedis.turnOn();
   await add("two");
-  await waitFor(worker, "Finished two");
+  await worker.logs(says("Job completed", "two"));
 });
 
 test("a worker that is waiting for Redis ends when it is asked to", async () => {
   const worker = start(["src/main.ts", "image-worker"], { ...env, REDIS_URL: noRedisUrl });
-  await waitFor(worker, "Redis: ECONNREFUSED");
+  await worker.logs(says("Redis: ECONNREFUSED"));
 
   worker.kill("SIGTERM");
 
@@ -116,7 +121,7 @@ test.skipIf(!lossyRedisUrl)("a worker does not start if Redis can lose jobs", as
 });
 
 test("without Redis, adding a job fails instead of waiting, and it is not repeated later", async () => {
-  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  const logged = vi.spyOn(logger, "error").mockImplementation(() => {});
   await redis.turnOff();
   const { add, count } = createTestQueue();
 

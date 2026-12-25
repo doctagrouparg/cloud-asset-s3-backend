@@ -5,6 +5,7 @@ import { afterAll, beforeAll, expect, inject, onTestFinished, test, vi } from "v
 
 // Builds the image and tries it with Docker, so "pnpm test" does not run it: pnpm run test:image.
 const image = "cloud-asset-s3-backend:test";
+const version = "develop-abc1234-1";
 const manifest = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
 
 const docker = async (...args: string[]) =>
@@ -15,7 +16,8 @@ const runInside = (command: string, ...args: string[]) =>
 vi.setConfig({ testTimeout: 30_000 });
 
 beforeAll(async () => {
-  await docker("build", "--progress", "plain", "--tag", image, ".");
+  const options = ["--progress", "plain", "--build-arg", `APP_VERSION=${version}`];
+  await docker("build", ...options, "--tag", image, ".");
 }, 600_000);
 
 afterAll(async () => {
@@ -24,9 +26,9 @@ afterAll(async () => {
 
 test.each([
   ["api", "API listening"],
-  ["image-worker", "image-worker started"],
-  ["video-worker", "video-worker started"],
-  ["scheduler", "scheduler started"],
+  ["image-worker", "Started"],
+  ["video-worker", "Started"],
+  ["scheduler", "Started"],
 ])("%s runs without privileges, and ends well when Docker stops it", async (name, started) => {
   const env = {
     APP_ENV: "develop",
@@ -44,6 +46,8 @@ test.each([
     timeout: 10_000,
   });
 
+  const [line] = (await docker("logs", container)).split("\n");
+  expect(JSON.parse(`${line}`)).toMatchObject({ service: name, version });
   expect(await docker("exec", container, "id", "-u")).not.toBe("0");
 
   await docker("stop", container);
@@ -58,14 +62,14 @@ test("migrate has everything that it needs, and only misses the database", async
 
   await expect(docker("run", ...options, image, "migrate")).rejects.toMatchObject({
     code: 1,
-    stderr: expect.stringContaining("Can't reach database server"),
+    stdout: expect.stringContaining("Can't reach database server"),
   });
 });
 
 test("rejects a program that does not exist, and says which are the five", async () => {
   await expect(docker("run", "--rm", image, "image-wroker")).rejects.toMatchObject({
     code: 1,
-    stderr: expect.stringContaining("api, image-worker, video-worker, scheduler, migrate"),
+    stdout: expect.stringContaining("api, image-worker, video-worker, scheduler, migrate"),
   });
 });
 

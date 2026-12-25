@@ -6,6 +6,7 @@ import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { z } from "zod";
 import { createApp } from "../src/app.js";
 import { NotFoundError } from "../src/shared/errors/app-error.js";
+import { logger } from "../src/shared/logger.js";
 import { sendData } from "../src/shared/responses.js";
 
 const query = "SELECT * FROM users WHERE id = 1";
@@ -33,7 +34,9 @@ routes.get("/failure-halfway", async (_request, response) => {
   throw new Error(`Cannot run ${query}`);
 });
 
-const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+// Without its lines, the ones of the tests can be read.
+logger.level = "silent";
+const logged = vi.spyOn(logger, "error");
 let server: Server;
 
 beforeAll(async () => {
@@ -151,8 +154,8 @@ test("a failure does not say what happened. The log does", async () => {
     message: "Error interno del servidor",
   });
   expect(logged).toHaveBeenCalledExactlyOnceWith(
-    `Request ${requestId} failed:`,
-    new Error(`Cannot run ${query}`),
+    { requestId, err: new Error(`Cannot run ${query}`) },
+    "Request failed",
   );
 });
 

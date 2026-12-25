@@ -3,7 +3,7 @@ import { start } from "./program.js";
 
 async function startSlowApi() {
   const api = start(["tests/fixtures/slow-api.ts"]);
-  await vi.waitFor(() => expect(api.output).toMatch(/port \d+\n/), { timeout: 4_000 });
+  await vi.waitFor(() => expect(api.output).toMatch(/port \d+"/), { timeout: 4_000 });
   const url = `http://localhost:${/port (\d+)/.exec(api.output)?.[1]}`;
 
   // Returns when the API already has the request, and its answer comes later.

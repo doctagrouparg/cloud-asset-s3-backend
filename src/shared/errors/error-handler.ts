@@ -1,5 +1,6 @@
 import type { ErrorRequestHandler } from "express";
 import { z } from "zod";
+import { logger } from "../logger.js";
 import { AppError, ValidationError } from "./app-error.js";
 
 const toAppError = (error: unknown) => {
@@ -24,7 +25,7 @@ export const errorHandler: ErrorRequestHandler = (error, _request, response, _ne
   const known = toAppError(error);
 
   // The client only gets the ID. With it, the reason can be found here.
-  if (!known || response.headersSent) console.error(`Request ${requestId} failed:`, error);
+  if (!known || response.headersSent) logger.error({ requestId, err: error }, "Request failed");
 
   // Part of the answer was already sent. Cutting it is how the client finds out that it is not whole.
   if (response.headersSent) {

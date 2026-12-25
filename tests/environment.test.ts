@@ -90,7 +90,7 @@ test("a job survives a restart of all the containers, and it is done once", asyn
 
   await compose("restart");
 
-  const worker = ["node", "--import", "tsx", "tests/fixtures/queue-worker.ts", "test"];
+  const worker = ["node", "--import", "tsx", "tests/fixtures/queue-worker.ts", "worker", "test"];
   await compose("exec", "--detach", "api", ...worker);
   await vi.waitFor(async () => expect(await redis("ZCARD", "bull:test:completed")).toBe("1"), {
     timeout: 20_000,
@@ -119,6 +119,31 @@ test("make logs only shows the service that it was asked for", async () => {
 
   expect(stdout).toContain("API listening");
   expect(new Set(stdout.match(/^[\w-]+(?= +\|)/gm))).toEqual(new Set(["api-1"]));
+});
+
+test("the log of PostgreSQL does not show the rows that it rejects", async () => {
+  await sql("CREATE TABLE files AS SELECT 'ana.jpg' AS name");
+  await sql("CREATE UNIQUE INDEX files_name ON files (name)");
+  await expect(sql("INSERT INTO files SELECT * FROM files")).rejects.toThrow("ana.jpg");
+
+  const log = await compose("logs", "postgres");
+  expect(log).toContain('violates unique constraint "files_name"');
+  expect(log).not.toContain("ana.jpg");
+});
+
+test("when a log is full, its oldest part is deleted", async () => {
+  // It is too long to read it whole here.
+  const count = async (text: string) =>
+    Number(await run("sh", "-c", `docker compose logs scheduler | grep -c '${text}' || true`));
+  expect(await count("Started")).toBeGreaterThan(0);
+
+  // 40 MB, as if the program had logged them.
+  const lines = "yes $(head -c 1000 /dev/zero | tr '\\0' x) | head -n 40000";
+  const flood = `(${lines}; echo The newest) > /proc/1/fd/1`;
+  await compose("exec", "-T", "scheduler", "sh", "-c", flood);
+
+  expect(await count("The newest")).toBe(1);
+  expect(await count("Started")).toBe(0);
 });
 
 test("the programs can finish what is in progress when Docker stops them", async () => {

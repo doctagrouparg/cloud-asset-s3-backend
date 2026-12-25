@@ -1,6 +1,13 @@
 # The environment to develop, on each machine. It starts with "make up".
 name: cloud-asset-s3
 
+# When a log gets to 30 MB, Docker deletes the oldest part.
+x-logging: &logging
+  driver: local
+  options:
+    max-size: 10m
+    max-file: "3"
+
 x-program: &program
   image: cloud-asset-s3-backend:development
   # Only "migrate" builds it, and it is not in any registry.
@@ -9,6 +16,7 @@ x-program: &program
     - path: .env
       # The tests start PostgreSQL and Redis from this file, and in GitHub there is no .env.
       required: false
+  logging: *logging
   volumes:
     - .:/app
     # The node_modules of this machine are for its operating system, so the containers have their
@@ -61,8 +69,11 @@ services:
 
   postgres:
     image: postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    # The servers have the same one. Without it, its log shows the rows that it rejects.
+    command: postgres -c log_error_verbosity=terse
     environment:
       POSTGRES_PASSWORD: local
+    logging: *logging
     configs:
       # It only runs when the volume is empty.
       - source: users
@@ -80,6 +91,7 @@ services:
     image: redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
     # The servers have the same one. With any other, the workers do not start.
     command: redis-server --appendonly yes --maxmemory-policy noeviction
+    logging: *logging
     volumes:
       - redis:/data
     healthcheck:

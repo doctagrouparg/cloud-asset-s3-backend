@@ -4,4 +4,5 @@ import { PrismaClient } from "../generated/prisma/client.js";
 
 const adapter = new PrismaPg({ connectionString: env.DATABASE_URL });
 
-export const prisma = new PrismaClient({ adapter });
+// Some errors copy all the values of the query. This is the format in which the log hides them.
+export const prisma = new PrismaClient({ adapter, errorFormat: "minimal" });
