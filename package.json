@@ -24,7 +24,7 @@
     "dev": "exec tsx watch --include src src/main.ts",
     "generate": "prisma generate",
     "build": "prisma generate && tsc -p tsconfig.build.json",
-    "lint": "biome ci . && prisma validate",
+    "lint": "biome ci . && prisma validate && depcruise src --output-type err-long",
     "lint:fix": "biome check --write .",
     "typecheck": "prisma generate && tsc --noEmit",
     "test": "prisma generate && vitest run --project unit --project integration",
@@ -49,6 +49,7 @@
     "@biomejs/biome": "2.6.11",
     "@types/express": "5.0.6",
     "@types/node": "26.6.12",
+    "dependency-cruiser": "18.9.1",
     "tsx": "4.23.16",
     "typescript": "7.1.2",
     "vitest": "5.1.2"

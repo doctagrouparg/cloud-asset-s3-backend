@@ -9,6 +9,7 @@ dist
 src/generated
 
 # What the image does not use
+.dependency-cruiser.ts
 .devcontainer
 .doc
 .editorconfig

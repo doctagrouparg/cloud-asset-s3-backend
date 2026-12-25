@@ -2,7 +2,7 @@ import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
-import { newUserSchema, users } from "../modules/users/index.js";
+import { createUsersModule, newUserSchema } from "../modules/users/index.js";
 import { AppError } from "../shared/errors/app-error.js";
 
 const { stdin, stdout, stderr } = process;
@@ -43,7 +43,7 @@ try {
   terminal.close();
 
   const user = newUserSchema.parse({ email, name, password });
-  await users.createFirstSuperAdmin(user);
+  await createUsersModule({ db: prisma }).service.createFirstSuperAdmin(user);
   stdout.write(`Listo: ${user.email} ya es SUPER_ADMIN\n`);
 } catch (error) {
   if (error instanceof z.ZodError) end(error.issues.map(({ message }) => message).join("\n"));

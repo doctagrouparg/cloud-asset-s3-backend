@@ -49,7 +49,7 @@ The scripts run inside, in `make sh api`:
 
 | Command                 | What it does                                                   |
 | ----------------------- | -------------------------------------------------------------- |
-| `pnpm run lint`         | Checks format, code and the Prisma schema                      |
+| `pnpm run lint`         | Checks format, code, the Prisma schema and [modules](#modules) |
 | `pnpm run lint:fix`     | Fixes what can be fixed automatically                          |
 | `pnpm run typecheck`    | Checks types                                                   |
 | `pnpm test`             | Runs the tests                                                 |
@@ -280,6 +280,19 @@ It runs the checks again, builds the image and leaves it in `ghcr.io/doctagroupa
 | `gate/`            | Delivery gate. It runs on Cloudflare, so it is not in the image          |
 | `prisma/`          | Database schema and migrations                                           |
 | `tests/`           | Tests of the program as a whole. The ones of a single file go next to it |
+
+## Modules
+
+The API is one program, divided in modules. Each one is a folder in `src/modules/`, and the rest of the code can only import its `index.ts`.
+
+To create one, copy the sample, `src/modules/examples/`, and replace `example` with the name of the new one in singular, also in the names of the files. Each file says what goes in it. Nothing uses the sample, and it is not in the image.
+
+`pnpm run lint` rejects:
+
+- A module that is not in the list of `.dependency-cruiser.ts`, or that uses one that is not in its own. All of them can use `audit`, `settings` and `usage`, which use none.
+- An import of a file of a module that is not its `index.ts`, even if it is only for a type.
+- A module used outside `src/modules/`, `src/app.ts` and `src/entrypoints/`. Otherwise, two modules could reach each other through a shared file.
+- A file that gets back to itself by following its imports.
 
 ## Branches
 
