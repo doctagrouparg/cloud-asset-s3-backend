@@ -39,5 +39,8 @@ COPY --from=build /app/dist ./dist
 COPY prisma.config.ts ./
 COPY prisma ./prisma
 USER node
+# The tag of the image, for the log. It changes in every build, so it goes last.
+ARG APP_VERSION
+ENV APP_VERSION=$APP_VERSION
 # The name of the program goes after it: api, image-worker, video-worker, scheduler or migrate.
 ENTRYPOINT ["node", "dist/main.js"]

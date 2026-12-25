@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { logger } from "../shared/logger.js";
 
 export const postgresUrl = z.url({ protocol: /^postgres(ql)?$/ });
 
@@ -8,7 +9,7 @@ export const readEnv = <Schema extends z.ZodType>(schema: Schema) => {
 
   if (!result.success) {
     // These messages name each variable and what it expects, never the value that it has.
-    console.error(`Invalid environment variables:\n${z.prettifyError(result.error)}`);
+    logger.fatal(`Invalid environment variables:\n${z.prettifyError(result.error)}`);
     process.exit(1);
   }
 

@@ -1,5 +1,6 @@
 import { Redis } from "ioredis";
 import { env } from "../config/env.js";
+import { logger } from "../shared/logger.js";
 
 // What INFO has to say, and the option of Redis that it comes from. With any other value, Redis can
 // lose jobs without telling anyone.
@@ -19,7 +20,7 @@ export async function checkRedis() {
     info.includes(line) ? [] : option,
   );
   if (missing.length > 0) {
-    console.error(`Redis can lose jobs. It has to start with: ${missing.join(", ")}`);
+    logger.fatal(`Redis can lose jobs. It has to start with: ${missing.join(", ")}`);
     process.exit(1);
   }
 }
@@ -27,5 +28,5 @@ export async function checkRedis() {
 // ioredis and BullMQ connect again on their own, so each attempt that fails only needs a line.
 export const logRedisError = (error: NodeJS.ErrnoException) => {
   // When a name has more than one address, the message is empty.
-  console.error(`Redis: ${error.message || error.code}`);
+  logger.error(`Redis: ${error.message || error.code}`);
 };

@@ -4,9 +4,9 @@ import { localEnv, start, takePort } from "./program.js";
 
 test.each([
   ["api", "API listening"],
-  ["image-worker", "image-worker started"],
-  ["video-worker", "video-worker started"],
-  ["scheduler", "scheduler started"],
+  ["image-worker", "Started"],
+  ["video-worker", "Started"],
+  ["scheduler", "Started"],
 ])("%s runs until it is asked to end", async (name, started) => {
   const { port, release } = await takePort();
   await release();

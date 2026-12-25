@@ -124,9 +124,26 @@ test("ends with an error that says which migration failed, without showing the c
 
   await program.endsWith(1);
 
-  expect(program.output).toContain(`Migration name: ${name}`);
-  expect(program.output).toContain('relation "missing" does not exist');
+  const { level, msg } = program.lines().at(-1);
+  expect(level).toBe("fatal");
+  expect(msg).toContain(`Migration name: ${name}`);
+  expect(msg).toContain('relation "missing" does not exist');
   expect(program.output).not.toContain(`:${new URL(ownerUrl).password}@`);
+});
+
+test("does not show the data that made a migration fail", async () => {
+  const { ownerUrl } = await createDatabase();
+  const sql = `
+    CREATE TABLE things (name text);
+    INSERT INTO things VALUES ('ana.jpg'), ('ana.jpg');
+    CREATE UNIQUE INDEX things_name ON things (name);
+  `;
+  const program = migrate(ownerUrl, await addMigration("20990101000000_things", sql));
+
+  await program.endsWith(1);
+
+  expect(program.lines().at(-1).msg).toContain('could not create unique index "things_name"');
+  expect(program.output).not.toContain("ana.jpg");
 });
 
 test("cannot enter with the password of another environment, and does not show it", async () => {

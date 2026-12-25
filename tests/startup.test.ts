@@ -15,7 +15,10 @@ const startApi = (env: Record<string, string>, ...nodeOptions: string[]) =>
 async function failToStart(env: Record<string, string>) {
   const api = startApi(env);
   await api.endsWith(1);
-  return api.output;
+  const [line, ...others] = api.lines();
+  expect(line.level).toBe("fatal");
+  expect(others).toEqual([]);
+  return line.msg;
 }
 
 test("starts with the values of .env.example, and listens on PORT", async () => {

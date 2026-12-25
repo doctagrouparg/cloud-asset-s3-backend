@@ -5,6 +5,7 @@ import { NotFoundError } from "./shared/errors/app-error.js";
 import { errorHandler } from "./shared/errors/error-handler.js";
 import { jsonBody } from "./shared/middlewares/json-body.js";
 import { requestId } from "./shared/middlewares/request-id.js";
+import { requestLog } from "./shared/middlewares/request-log.js";
 
 // Builds the API without opening a port, so that the tests can use it too, with their own routes.
 export const createApp = (routes = Router()) => {
@@ -19,6 +20,7 @@ export const createApp = (routes = Router()) => {
   // It goes first, so that the errors have its headers too.
   app.use(helmet());
   app.use(requestId);
+  app.use(requestLog);
   app.use(jsonBody);
   app.use("/api/v1", routes);
   app.use(() => {
