@@ -79,6 +79,26 @@ test("the tests also run inside, with the database of the environment", async ()
   await compose("exec", "-T", "api", "pnpm", "test");
 });
 
+test("a job survives a restart of all the containers, and it is done once", async () => {
+  const addJob = `
+    import { Queue } from "bullmq";
+    const queue = new Queue("test", { connection: { url: process.env.REDIS_URL } });
+    await queue.add("test", { assetId: "one" }, { jobId: "one" });
+    await queue.close();
+  `;
+  await compose("exec", "-T", "api", "node", "--input-type=module", "--eval", addJob);
+
+  await compose("restart");
+
+  const worker = ["node", "--import", "tsx", "tests/fixtures/queue-worker.ts", "test"];
+  await compose("exec", "--detach", "api", ...worker);
+  await vi.waitFor(async () => expect(await redis("ZCARD", "bull:test:completed")).toBe("1"), {
+    timeout: 20_000,
+  });
+  // How many times it was started.
+  expect(await redis("HGET", "bull:test:one", "ats")).toBe("1");
+});
+
 test("a change is there as soon as it is saved", async () => {
   const path = join(folder, "src/app.ts");
   const code = await readFile(path, "utf8");
@@ -99,6 +119,16 @@ test("make logs only shows the service that it was asked for", async () => {
 
   expect(stdout).toContain("API listening");
   expect(new Set(stdout.match(/^[\w-]+(?= +\|)/gm))).toEqual(new Set(["api-1"]));
+});
+
+test("the programs can finish what is in progress when Docker stops them", async () => {
+  const programs = ["api", "image-worker", "scheduler", "video-worker"];
+
+  await compose("stop", ...programs);
+
+  // Without the "exec" of "pnpm run dev", pnpm ends before them, with 143.
+  const codes = await compose("ps", "--all", "--format={{.Service}} {{.ExitCode}}", ...programs);
+  expect(codes.split("\n").sort()).toEqual(programs.map((name) => `${name} 0`));
 });
 
 test("the data survives make down, but not make reset", async () => {

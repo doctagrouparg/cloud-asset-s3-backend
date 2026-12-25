@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { expect, test, vi } from "vitest";
-import { start, takePort } from "./program.js";
+import { localEnv, start, takePort } from "./program.js";
 
 test.each([
   ["api", "API listening"],
@@ -10,11 +10,7 @@ test.each([
 ])("%s runs until it is asked to end", async (name, started) => {
   const { port, release } = await takePort();
   await release();
-  const program = start(["src/main.ts", name], {
-    APP_ENV: "local",
-    PORT: port,
-    DATABASE_URL: "postgresql://app:local@localhost:5432/cloud_asset_s3",
-  });
+  const program = start(["src/main.ts", name], { ...localEnv(), PORT: port });
   await vi.waitFor(() => expect(program.output).toContain(started), { timeout: 4_000 });
 
   await sleep(200);

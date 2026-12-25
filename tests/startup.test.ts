@@ -6,6 +6,7 @@ const validEnv = {
   APP_ENV: "local",
   PORT: "3000",
   DATABASE_URL: `postgresql://app:${password}@localhost:5432/cloud_asset_s3`,
+  REDIS_URL: `redis://:${password}@localhost:6379`,
 };
 
 const startApi = (env: Record<string, string>, ...nodeOptions: string[]) =>
@@ -43,6 +44,7 @@ test("names all the variables that are missing", async () => {
 
   expect(output).toContain("APP_ENV");
   expect(output).toContain("DATABASE_URL");
+  expect(output).toContain("REDIS_URL");
 });
 
 test("rejects an unknown APP_ENV, and says which ones are valid", async () => {

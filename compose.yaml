@@ -7,7 +7,7 @@ x-program: &program
   pull_policy: never
   env_file:
     - path: .env
-      # The tests start PostgreSQL from this file, and in GitHub there is no .env.
+      # The tests start PostgreSQL and Redis from this file, and in GitHub there is no .env.
       required: false
   volumes:
     - .:/app
@@ -78,6 +78,8 @@ services:
 
   redis:
     image: redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+    # The servers have the same one. With any other, the workers do not start.
+    command: redis-server --appendonly yes --maxmemory-policy noeviction
     volumes:
       - redis:/data
     healthcheck:

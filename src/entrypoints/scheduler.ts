@@ -1,5 +1,4 @@
-import { runUntilStopped } from "../shared/shutdown.js";
+import { runWorkers } from "../lib/queues.js";
 
 // It has no work yet: there are no scheduled tasks.
-runUntilStopped();
-console.info("scheduler started");
+await runWorkers("scheduler", () => []);

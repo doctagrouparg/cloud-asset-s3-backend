@@ -48,7 +48,7 @@ The scripts run inside, in `make sh api`:
 | `pnpm run db:migrate` | Creates and applies the [migrations](#database)                |
 | `pnpm add`            | Adds a dependency                                              |
 
-The tests use a real PostgreSQL, in databases of their own. Inside the containers, it is the one of `make up`. Outside, they start another one with Docker, and delete it at the end.
+The tests use a real PostgreSQL and a real Redis, with databases and queues of their own. Inside the containers, they are the ones of `make up`. Outside, they start others with Docker, and delete them at the end.
 
 Two of them only run outside, after a `pnpm install`: `pnpm run test:image`, for the image, and `pnpm run test:environment`, for what `make up` starts. They need pnpm on your machine, in the version set by `packageManager` in `package.json`. The version of Node.js is the one of `devEngines`, and pnpm downloads it if it is missing.
 
@@ -56,7 +56,7 @@ Direct dependencies use exact versions, and `pnpm-lock.yaml` is always committed
 
 ## Environment variables
 
-The API and `migrate` check theirs when they start. If one is missing or is not valid, they say which one and end. The rest of the code imports `env` from `src/config/env.ts`: `pnpm run lint` rejects `process.env` anywhere else.
+The programs check theirs when they start. If one is missing or is not valid, they say which one and end. The rest of the code imports `env` from `src/config/env.ts`: `pnpm run lint` rejects `process.env` anywhere else.
 
 | Variable             | What it is                                                                                                     |
 | -------------------- | -------------------------------------------------------------------------------------------------------------- |
@@ -65,6 +65,7 @@ The API and `migrate` check theirs when they start. If one is missing or is not 
 | `PORT`               | Port where the API listens. With `make up`, the one of your machine                                            |
 | `DATABASE_URL`       | PostgreSQL connection. It is a secret                                                                          |
 | `DATABASE_OWNER_URL` | The same database, with the user that can change the tables. It is a secret, and only `migrate` needs it       |
+| `REDIS_URL`          | Redis connection. It is a secret                                                                               |
 
 ## Database
 
@@ -87,6 +88,27 @@ It writes the SQL in `prisma/migrations/`, without running it. Read it before go
 
 - Once a migration ran in a server, it is never changed. The correction is another migration.
 - If one fails, `migrate` ends with an error that says which one and why, and applies no more. What it did before failing stays in the database. Undo it by hand, and then mark it, so that `migrate` tries it again: `pnpm exec prisma migrate resolve --rolled-back` with its name.
+
+## Queues
+
+What takes a while does not run in the API. The API leaves a job in a queue, and a worker does it. The queues are in Redis, and [BullMQ](https://docs.bullmq.io) handles them.
+
+```ts
+// Where the API adds the job.
+const images = createQueue<"assetId">("images");
+await images.add("process", { assetId }, { jobId: assetId });
+
+// In the program that does it, in src/entrypoints/.
+await runWorkers("image-worker", (connection) => [
+  new Worker<JobData<"assetId">>("images", (job) => processImage(job.data.assetId), { connection }),
+]);
+```
+
+- A job only carries identifiers, and its worker looks for the rest in the database. With anything else, the code does not compile.
+- Always give a job the same `jobId`. If Redis does not answer, `add()` fails after two seconds, but the job may still get there later. Redis ignores the ones that it already has.
+- A worker that is asked to stop finishes its job and takes no other. If it dies, another one does the job again about a minute later, so doing it twice cannot change the result.
+- If Redis is off, the workers wait for it, and the API still answers whatever does not need a queue.
+- Redis needs `appendonly yes` and `maxmemory-policy noeviction`, like in `compose.yaml`. With anything else it can lose jobs, so the workers do not start.
 
 ## API
 

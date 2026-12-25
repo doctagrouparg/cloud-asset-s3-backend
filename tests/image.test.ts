@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { promisify } from "node:util";
-import { afterAll, beforeAll, expect, onTestFinished, test, vi } from "vitest";
+import { afterAll, beforeAll, expect, inject, onTestFinished, test, vi } from "vitest";
 
 // Builds the image and tries it with Docker, so "pnpm test" does not run it: pnpm run test:image.
 const image = "cloud-asset-s3-backend:test";
@@ -31,10 +31,12 @@ test.each([
   const env = {
     APP_ENV: "develop",
     PORT: "3000",
-    DATABASE_URL: "postgresql://app:not-real@postgres:5432/app",
+    DATABASE_URL: "postgresql://app:local@postgres:5432/cloud_asset_s3",
+    REDIS_URL: "redis://redis:6379",
   };
   const variables = Object.entries(env).flatMap(([key, value]) => ["--env", `${key}=${value}`]);
-  const container = await docker("run", "--detach", ...variables, image, name);
+  const options = ["--detach", "--network", `${inject("network")}`, ...variables];
+  const container = await docker("run", ...options, image, name);
   onTestFinished(async () => {
     await docker("rm", "--force", container);
   });
