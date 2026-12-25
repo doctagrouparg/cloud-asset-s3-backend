@@ -1,41 +1,12 @@
-import { randomUUID } from "node:crypto";
 import { cp, mkdir, mkdtemp, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { PrismaPg } from "@prisma/adapter-pg";
-import { expect, inject, onTestFinished, test, vi } from "vitest";
-import { PrismaClient } from "../src/generated/prisma/client.js";
+import { expect, onTestFinished, test, vi } from "vitest";
+import { connect, createDatabase, migrate } from "./database.js";
 import { localEnv, start } from "./program.js";
 
 // The first time, Prisma downloads its engine.
 vi.setConfig({ testTimeout: 60_000 });
-
-const migrate = (ownerUrl: string, folder?: string) =>
-  start(
-    [resolve("src/main.ts"), "migrate"],
-    { DATABASE_OWNER_URL: ownerUrl, CHECKPOINT_DISABLE: "1" },
-    folder,
-  );
-
-const connect = (connectionString: string) => {
-  const client = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
-  onTestFinished(() => client.$disconnect());
-  return client;
-};
-
-// Each test has its own database, so that it starts empty.
-async function createDatabase() {
-  const { ownerUrl, appUrl } = inject("database");
-  const name = `test_${randomUUID().replaceAll("-", "")}`;
-  const urlOf = (url: string) => Object.assign(new URL(url), { pathname: name }).href;
-
-  const server = connect(ownerUrl);
-  await server.$executeRawUnsafe(`CREATE DATABASE ${name}`);
-  onTestFinished(async () => {
-    await server.$executeRawUnsafe(`DROP DATABASE ${name} WITH (FORCE)`);
-  });
-  return { ownerUrl: urlOf(ownerUrl), appUrl: urlOf(appUrl) };
-}
 
 // What a later version would bring: the same migrations and a new one.
 async function addMigration(name: string, sql: string) {

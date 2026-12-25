@@ -6,3 +6,21 @@ generator client {
 datasource db {
   provider = "postgresql"
 }
+
+enum Role {
+  SUPER_ADMIN
+}
+
+// A person who enters the dashboard. The applications enter with an API key.
+model User {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  // Always in lower case, so that nobody is there twice.
+  email        String    @unique
+  name         String
+  passwordHash String
+  role         Role
+  enabled      Boolean   @default(true)
+  lastLoginAt  DateTime? @db.Timestamptz(3)
+  createdAt    DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime  @updatedAt @db.Timestamptz(3)
+}

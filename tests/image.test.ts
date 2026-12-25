@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, expect, inject, onTestFinished, test, vi } from "vitest";
+import { runInTerminal } from "./terminal.js";
 
 // Builds the image and tries it with Docker, so "pnpm test" does not run it: pnpm run test:image.
 const image = "cloud-asset-s3-backend:test";
@@ -24,12 +25,8 @@ afterAll(async () => {
   await docker("image", "rm", "--force", image);
 });
 
-test.each([
-  ["api", "API listening"],
-  ["image-worker", "Started"],
-  ["video-worker", "Started"],
-  ["scheduler", "Started"],
-])("%s runs without privileges, and ends well when Docker stops it", async (name, started) => {
+// What a program needs to start, next to the PostgreSQL and the Redis of the tests.
+const options = () => {
   const env = {
     APP_ENV: "develop",
     PORT: "3000",
@@ -37,8 +34,16 @@ test.each([
     REDIS_URL: "redis://redis:6379",
   };
   const variables = Object.entries(env).flatMap(([key, value]) => ["--env", `${key}=${value}`]);
-  const options = ["--detach", "--network", `${inject("network")}`, ...variables];
-  const container = await docker("run", ...options, image, name);
+  return ["--network", `${inject("network")}`, ...variables];
+};
+
+test.each([
+  ["api", "API listening"],
+  ["image-worker", "Started"],
+  ["video-worker", "Started"],
+  ["scheduler", "Started"],
+])("%s runs without privileges, and ends well when Docker stops it", async (name, started) => {
+  const container = await docker("run", "--detach", ...options(), image, name);
   onTestFinished(async () => {
     await docker("rm", "--force", container);
   });
@@ -66,10 +71,30 @@ test("migrate has everything that it needs, and only misses the database", async
   });
 });
 
-test("rejects a program that does not exist, and says which are the five", async () => {
+test("create-admin creates the first SUPER_ADMIN, once migrate made the tables", async () => {
+  const url = "postgresql://owner:local@postgres:5432/cloud_asset_s3";
+  await docker("run", "--rm", ...options(), "--env", `DATABASE_OWNER_URL=${url}`, image, "migrate");
+
+  const { exitCode, screen } = await runInTerminal(
+    ["docker", "run", "--rm", "-it", ...options(), image, "create-admin", "admin@ejemplo.test"],
+    [
+      ["Nombre: ", "Ana\r"],
+      ["Contraseña: ", "una-buena-clave\r"],
+      ["Otra vez: ", "una-buena-clave\r"],
+    ],
+  );
+
+  expect(exitCode, screen).toBe(0);
+  expect(screen).toContain("admin@ejemplo.test ya es SUPER_ADMIN");
+  expect(screen).not.toContain("una-buena-clave");
+});
+
+test("rejects a program that does not exist, and says which ones do", async () => {
   await expect(docker("run", "--rm", image, "image-wroker")).rejects.toMatchObject({
     code: 1,
-    stdout: expect.stringContaining("api, image-worker, video-worker, scheduler, migrate"),
+    stdout: expect.stringContaining(
+      "api, image-worker, video-worker, scheduler, migrate, create-admin",
+    ),
   });
 });
 
