@@ -213,7 +213,7 @@ It runs the checks again, builds the image and leaves it in `ghcr.io/doctagroupa
 
 - The tag has the commit and the number of the run, so it is never written twice. The one of `staging` also has the version of its release: without a release, it is rejected too.
 - For now it does not deploy: there is no server yet.
-- For now its logs say that its version is `unknown`: platform-cicd does not pass it yet.
+- The [logs](#logs) of the image show its tag as their version.
 - The package is private. To download an image, a server logs in with a token that can only read packages (`read:packages`).
 
 ## Structure
