@@ -163,6 +163,21 @@ When Docker stops a program, it accepts nothing else and finishes what is in pro
 
 It runs as `node`, a user without privileges that cannot change the code.
 
+## Publish the image
+
+Merging does not publish anything. A person does it, in **Actions → Deploy → Run workflow**. The branch and the environment have to be the same one, `develop` or `staging`: if they are not, it is rejected and nothing is built.
+
+It runs the checks again, builds the image and leaves it in `ghcr.io/doctagrouparg/cloud-asset-s3-backend`. The page of the run shows its tag and its digest.
+
+| Environment | Tag of its image            |
+| ----------- | --------------------------- |
+| `develop`   | `develop-aabb001-152`       |
+| `staging`   | `staging-1.5.0-bbcc002-153` |
+
+- The tag has the commit and the number of the run, so it is never written twice. The one of `staging` also has the version of its release: without a release, it is rejected too.
+- For now it does not deploy: there is no server yet.
+- The package is private. To download an image, a server logs in with a token that can only read packages (`read:packages`).
+
 ## Structure
 
 | Folder             | What goes in it                                                          |

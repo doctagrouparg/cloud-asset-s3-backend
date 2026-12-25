@@ -1,0 +1,36 @@
+name: Deploy
+# For now it only publishes the image, so it does not say "Deploy to".
+run-name: Publish the image of ${{ inputs.environment }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Launch it from the branch with the same name
+        type: choice
+        options: [develop, staging]
+        required: true
+
+permissions: {}
+
+# One at a time, in order. Without "queue: max", a new one would cancel the one that is waiting.
+concurrency:
+  group: deploy-${{ inputs.environment }}
+  queue: max
+
+jobs:
+  deploy:
+    uses: doctagrouparg/platform-cicd/.github/workflows/deploy.yml@v3.0.0
+    permissions:
+      contents: read
+      # To publish the image.
+      packages: write
+      # Only to deploy, but without them GitHub does not start the shared workflow.
+      actions: read
+      deployments: write
+    with:
+      # The name of its folder in /opt, on the server.
+      project: cloud-asset-s3
+      environment: ${{ inputs.environment }}
+      # There is no server yet, so it does not deploy.
+      publish-only: true
