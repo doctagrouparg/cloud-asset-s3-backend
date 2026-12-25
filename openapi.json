@@ -50,10 +50,15 @@
                       "properties": {
                         "user": {
                           "$ref": "#/components/schemas/User"
+                        },
+                        "csrfToken": {
+                          "type": "string",
+                          "description": "It goes in X-CSRF-Token, in every change"
                         }
                       },
                       "required": [
-                        "user"
+                        "user",
+                        "csrfToken"
                       ]
                     },
                     "meta": {
@@ -81,6 +86,26 @@
           },
           "401": {
             "description": "UNAUTHORIZED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED",
             "content": {
               "application/json": {
                 "schema": {
@@ -123,10 +148,15 @@
                       "properties": {
                         "user": {
                           "$ref": "#/components/schemas/User"
+                        },
+                        "csrfToken": {
+                          "type": "string",
+                          "description": "It goes in X-CSRF-Token, in every change"
                         }
                       },
                       "required": [
-                        "user"
+                        "user",
+                        "csrfToken"
                       ]
                     },
                     "meta": {
@@ -170,7 +200,8 @@
         "summary": "Signs out",
         "security": [
           {
-            "session": []
+            "session": [],
+            "csrf": []
           }
         ],
         "responses": {
@@ -199,6 +230,16 @@
           },
           "401": {
             "description": "UNAUTHORIZED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN",
             "content": {
               "application/json": {
                 "schema": {
@@ -305,6 +346,11 @@
         "type": "apiKey",
         "in": "cookie",
         "name": "__Host-cloud_asset_s3_session"
+      },
+      "csrf": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-CSRF-Token"
       }
     }
   }

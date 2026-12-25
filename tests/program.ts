@@ -11,6 +11,8 @@ export const localEnv = () => ({
   DATABASE_URL: inject("database").appUrl,
   REDIS_URL: inject("redisUrl"),
   TEMP_DIR: tmpdir(),
+  ADMIN_URL: "http://admin.localhost",
+  SESSION_SECRET: "local".repeat(8),
 });
 
 // What every line of the log has.

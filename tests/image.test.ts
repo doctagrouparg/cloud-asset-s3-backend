@@ -33,6 +33,8 @@ const options = () => {
     DATABASE_URL: "postgresql://app:local@postgres:5432/cloud_asset_s3",
     REDIS_URL: "redis://redis:6379",
     TEMP_DIR: "/var/tmp",
+    ADMIN_URL: "https://admin.ejemplo.test",
+    SESSION_SECRET: "develop".repeat(5),
   };
   const variables = Object.entries(env).flatMap(([key, value]) => ["--env", `${key}=${value}`]);
   return ["--network", `${inject("network")}`, "--volume", "/var/tmp", ...variables];

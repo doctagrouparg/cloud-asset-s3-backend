@@ -9,8 +9,10 @@ export interface ErrorDetail {
 export const statusOf = {
   VALIDATION_ERROR: 400,
   UNAUTHORIZED: 401,
+  FORBIDDEN: 403,
   NOT_FOUND: 404,
   CONFLICT: 409,
+  RATE_LIMITED: 429,
   INTERNAL_ERROR: 500,
 } as const;
 
@@ -44,6 +46,12 @@ export class UnauthorizedError extends AppError {
   }
 }
 
+export class ForbiddenError extends AppError {
+  constructor(message: string) {
+    super(message, "FORBIDDEN");
+  }
+}
+
 export class NotFoundError extends AppError {
   constructor(message = "Recurso no encontrado") {
     super(message, "NOT_FOUND");
@@ -53,5 +61,12 @@ export class NotFoundError extends AppError {
 export class ConflictError extends AppError {
   constructor(message: string) {
     super(message, "CONFLICT");
+  }
+}
+
+export class RateLimitedError extends AppError {
+  // How many seconds to wait.
+  constructor(readonly retryAfter: number) {
+    super("Demasiados intentos. Hay que esperar unos minutos", "RATE_LIMITED");
   }
 }

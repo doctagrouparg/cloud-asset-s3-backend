@@ -8,6 +8,8 @@ const validEnv = {
   DATABASE_URL: `postgresql://app:${password}@localhost:5432/cloud_asset_s3`,
   REDIS_URL: `redis://:${password}@localhost:6379`,
   TEMP_DIR: "/var/tmp",
+  ADMIN_URL: "http://admin.localhost",
+  SESSION_SECRET: "local".repeat(8),
 };
 
 const startApi = (env: Record<string, string>, ...nodeOptions: string[]) =>
@@ -26,8 +28,8 @@ test("starts with the values of .env.example, and listens on PORT", async () => 
   const { port, release } = await takePort();
   await release();
 
-  // A variable of the process wins over the one of the file.
-  startApi({ PORT: port }, "--env-file=.env.example");
+  // A variable of the process wins over the one of the file. compose.yaml adds ADMIN_URL.
+  startApi({ PORT: port, ADMIN_URL: validEnv.ADMIN_URL }, "--env-file=.env.example");
 
   await vi.waitFor(() => fetch(`http://localhost:${port}/health`), { timeout: 4_000 });
 });
@@ -71,6 +73,18 @@ test("rejects a TEMP_DIR that depends on the folder where the program starts", a
   const output = await failToStart({ ...validEnv, TEMP_DIR: "tmp" });
 
   expect(output).toContain("TEMP_DIR");
+});
+
+test("rejects a SESSION_SECRET that is too short, and an ADMIN_URL that is not an address", async () => {
+  const output = await failToStart({
+    ...validEnv,
+    ADMIN_URL: "admin.localhost",
+    SESSION_SECRET: password,
+  });
+
+  expect(output).toContain("ADMIN_URL");
+  expect(output).toContain("SESSION_SECRET");
+  expect(output).not.toContain(password);
 });
 
 test("only accepts a deployed environment with NODE_ENV=production", async () => {

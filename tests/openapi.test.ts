@@ -1,23 +1,22 @@
-import { once } from "node:events";
 import { readFile } from "node:fs/promises";
-import type { AddressInfo } from "node:net";
 import { Validator } from "@seriousme/openapi-schema-validator";
 import { type Express, Router } from "express";
-import { expect, onTestFinished, test, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 import type { z } from "zod";
 import type { ZodOpenApiOperationObject, ZodOpenApiPathsObject } from "zod-openapi";
 import { contractFile, createContract, paths, toText } from "../scripts/openapi.js";
-import { createUsersModule } from "../src/modules/users/index.js";
-import { logger } from "../src/shared/logger.js";
-import { createMigratedDatabase } from "./database.js";
-import { localEnv } from "./program.js";
-
-for (const [name, value] of Object.entries(localEnv())) vi.stubEnv(name, value);
-const { createApp, createRoutes } = await import("../src/app.js");
+import {
+  adminUrl,
+  ana,
+  createApp,
+  createRoutes,
+  createSettings,
+  createUser,
+  password,
+  startApi,
+} from "./api.js";
 
 vi.setConfig({ testTimeout: 30_000 });
-// Without its lines, the ones of the tests can be read.
-logger.level = "silent";
 
 const operations = Object.entries<ZodOpenApiPathsObject[string]>(paths).flatMap(([path, methods]) =>
   Object.entries(methods).map(([method, operation]) => ({
@@ -66,8 +65,12 @@ test("the contract is valid", async () => {
   expect(await new Validator().validate({ ...createContract() })).toEqual({ valid: true });
 });
 
+// Only to see its routes: they are never used.
+const createUnusedRoutes = () =>
+  createRoutes({ db: {} as never, redis: {} as never, ...createSettings() });
+
 test("the contract has every route of the API, and no other", () => {
-  const routes = routesOf(() => createApp(createRoutes({ db: {} as never })));
+  const routes = routesOf(() => createApp(createUnusedRoutes()));
 
   const described = operations.map(({ method, path }) => `${method} /api/v1${path}`);
   // Only Docker uses these two.
@@ -79,67 +82,74 @@ test("finds a route wherever it is", () => {
   const routes = routesOf(() => {
     const inside = Router().get("/", vi.fn()).patch("/:id/parts/:part", vi.fn(), vi.fn());
     const middle = Router().use(vi.fn(), Router().use("/inside", inside));
-    return createApp(createRoutes({ db: {} as never }).use("/middle", middle));
+    return createApp(createUnusedRoutes().use("/middle", middle));
   });
 
   expect(routes).toContain("GET /api/v1/middle/inside");
   expect(routes).toContain("PATCH /api/v1/middle/inside/{id}/parts/{part}");
 });
 
-async function startApi() {
-  const { db } = await createMigratedDatabase();
-  const server = createApp(createRoutes({ db })).listen(0);
-  onTestFinished(() => {
-    server.close();
-  });
-  await once(server, "listening");
-  const url = `http://localhost:${(server.address() as AddressInfo).port}/api/v1`;
+// Starts the API and signs in. Then it sends requests, and checks that the contract has each answer,
+// with nothing else in it.
+async function openClient() {
+  const { db, url } = await startApi();
+  await createUser(db);
 
-  // Sends a request, and checks that the contract has that answer, with nothing else in it.
-  const send = async (method: string, path: string, { body, cookie = "" }: Request = {}) => {
-    const response = await fetch(url + path.replaceAll(/{\w+}/g, crypto.randomUUID()), {
+  const send = async (method: string, path: string, { body, headers }: Request = {}) => {
+    const address = `${url}/api/v1${path.replaceAll(/{\w+}/g, crypto.randomUUID())}`;
+    const response = await fetch(address, {
       method,
-      headers: { "Content-Type": "application/json", cookie },
+      headers: { "Content-Type": "application/json", Origin: adminUrl, ...headers },
       ...(body && { body: JSON.stringify(body) }),
     });
     const operation = operations.find((it) => it.method === method && it.path === path);
     const answers = operation?.responses as Record<number, Answer>;
     const schema = answers[response.status]?.content["application/json"].schema;
-    const answer = await response.json();
+    const answer = (await response.json()) as { data?: { csrfToken: string } };
     expect(schema?.parse(answer), `${method} ${path} ${response.status}`).toEqual(answer);
 
     const [setCookie = ""] = response.headers.getSetCookie();
-    return { status: response.status, cookie: setCookie.split(";")[0] };
+    return { status: response.status, cookie: setCookie.split(";")[0] ?? "", data: answer.data };
   };
-  return { db, send };
+  const logIn = (body: object) => send("POST", "/auth/login", { body });
+
+  const { cookie, data } = await logIn({ email: ana.email, password });
+  return { send, logIn, cookie, csrf: { "X-CSRF-Token": `${data?.csrfToken}` } };
 }
 
 interface Request {
   body?: object;
-  cookie?: string | undefined;
+  headers?: Record<string, string>;
 }
 interface Answer {
   content: { "application/json": { schema: z.ZodType } };
 }
 
 test("the API answers what the contract says", async () => {
-  const { db, send } = await startApi();
-  const user = { email: "ana@ejemplo.test", password: "una-buena-clave" };
-  await createUsersModule({ db }).service.createFirstSuperAdmin({ ...user, name: "Ana" });
+  const { send, logIn, cookie, csrf } = await openClient();
 
-  const wrong = await send("POST", "/auth/login", { body: { ...user, password: "otra" } });
-  expect(wrong.status).toBe(401);
-  const { status, cookie } = await send("POST", "/auth/login", { body: user });
-  expect(status).toBe(200);
-  expect((await send("GET", "/auth/session", { cookie })).status).toBe(200);
-  expect((await send("POST", "/auth/logout", { cookie })).status).toBe(200);
+  expect((await send("GET", "/auth/session", { headers: { cookie } })).status).toBe(200);
+  expect((await send("POST", "/auth/logout", { headers: { cookie, ...csrf } })).status).toBe(200);
+  const wrong = { email: "nadie@ejemplo.test", password };
+  for (let attempt = 0; attempt < 5; attempt++) expect((await logIn(wrong)).status).toBe(401);
+  expect((await logIn(wrong)).status).toBe(429);
 });
 
 test("without signing in, only the routes that the contract says can be used", async () => {
-  const { send } = await startApi();
+  const { send } = await openClient();
 
   for (const { method, path, security } of operations) {
     const { status } = await send(method, path);
     expect(status === 401, `${method} ${path} ${status}`).toBe(security?.length !== 0);
+  }
+});
+
+test("without the CSRF token, only the routes that the contract says can be used", async () => {
+  const { send, cookie } = await openClient();
+
+  for (const { method, path, security } of operations) {
+    const { status } = await send(method, path, { headers: { cookie } });
+    const needsIt = security?.some((needed) => "csrf" in needed) ?? false;
+    expect(status === 403, `${method} ${path} ${status}`).toBe(needsIt);
   }
 });

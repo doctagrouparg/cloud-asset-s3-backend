@@ -20,8 +20,9 @@ const errorSchema = z
 interface Route {
   // What it does, in one sentence.
   summary: string;
-  // Who can use it: anybody, or only who signed in.
-  access: "public" | "session";
+  // Who can use it: anybody, or only who signed in, to read or to change something. A change also
+  // needs the CSRF token.
+  access: "public" | "read" | "change";
   // What the client sends.
   params?: z.ZodObject;
   query?: z.ZodObject;
@@ -36,13 +37,21 @@ interface Route {
 
 const json = (schema: z.ZodType) => ({ content: { "application/json": { schema } } });
 
+// The names are the ones of "securitySchemes", in scripts/openapi.ts.
+const securityOf = {
+  public: [],
+  read: [{ session: [] }],
+  change: [{ session: [], csrf: [] }],
+};
+
 // Says what a route receives and what it answers. openapi.json is written with it.
 export const describeRoute = ({ status = 200, ...route }: Route): ZodOpenApiOperationObject => {
   const { summary, access, params, query, body, data, meta = z.object({}) } = route;
 
   const codes = new Set<ErrorCode>(route.errors);
   if (params || query || body) codes.add("VALIDATION_ERROR");
-  if (access === "session") codes.add("UNAUTHORIZED");
+  if (access !== "public") codes.add("UNAUTHORIZED");
+  if (access === "change") codes.add("FORBIDDEN");
   codes.add("INTERNAL_ERROR");
   // Several codes can have the same status.
   const errors = Array.from(
@@ -52,7 +61,7 @@ export const describeRoute = ({ status = 200, ...route }: Route): ZodOpenApiOper
 
   return {
     summary,
-    security: access === "session" ? [{ session: [] }] : [],
+    security: securityOf[access],
     ...((params || query) && {
       requestParams: { ...(params && { path: params }), ...(query && { query }) },
     }),

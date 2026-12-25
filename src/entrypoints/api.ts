@@ -1,11 +1,28 @@
+import { z } from "zod";
 import { createApp, createRoutes } from "../app.js";
 import { env } from "../config/env.js";
+import { readEnv } from "../config/read-env.js";
 import { prisma } from "../lib/prisma.js";
+import { redis } from "../lib/redis.js";
 import { logger } from "../shared/logger.js";
 import { runUntilStopped } from "../shared/shutdown.js";
 import { createStoppableServer } from "../shared/stoppable-server.js";
 
-const { server, stop } = createStoppableServer(createApp(createRoutes({ db: prisma })));
+// In the servers only this program has them, so they are not in env.ts, which the others use.
+const { ADMIN_URL, SESSION_SECRET } = readEnv(
+  z.object({
+    ADMIN_URL: z.url({ protocol: /^https?$/ }),
+    SESSION_SECRET: z.string().min(32),
+  }),
+);
+
+const routes = createRoutes({
+  db: prisma,
+  redis,
+  adminUrl: ADMIN_URL,
+  sessionSecret: SESSION_SECRET,
+});
+const { server, stop } = createStoppableServer(createApp(routes));
 
 server.listen(env.PORT, () => {
   logger.info(`API listening on port ${env.PORT}`);

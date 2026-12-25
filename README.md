@@ -85,6 +85,8 @@ The programs check theirs when they start. If one is missing or is not valid, th
 | `DATABASE_OWNER_URL` | The same database, with the user that can change the tables. It is a secret, and only `migrate` needs it       |
 | `REDIS_URL`          | Redis connection. It is a secret                                                                               |
 | `TEMP_DIR`           | Folder where a file waits, from when it arrives until it is processed. All the programs share it               |
+| `ADMIN_URL`          | Address of the dashboard. Only the API needs it, for the [sessions](#sessions), and `make up` sets it          |
+| `SESSION_SECRET`     | What the CSRF token of the sessions is made with. It is a secret, and only the API needs it                    |
 | `APP_VERSION`        | Version that the [logs](#logs) show. Nobody sets it here: the image has it since it is [built](#image)         |
 
 ## Database
@@ -179,6 +181,26 @@ A person signs in to the dashboard with an email and a password, and the browser
 - An email that nobody has, a wrong password and a disabled user get the same `401`, in the same time.
 - A session keeps the IP address and the browser that it was opened from. The address is the one that Nginx says in `X-Forwarded-For`, as in `nginx.conf`.
 
+### Too many attempts
+
+After 5 attempts that fail in 15 minutes with the same email, or 20 from the same address, the next one gets a `429`, even with the right password. `Retry-After` says how many seconds to wait. `src/modules/auth/login-attempts.ts` has the limits.
+
+- Signing in puts the counter of the email back to zero, but not the one of the address.
+- They count before checking the password, which is slow. That way, many at the same time do not get past the limit.
+- The counters are in Redis. If it does not answer, nobody new signs in until it is back, and the open sessions go on.
+
+### Changes from other sites
+
+The browser sends the cookie by itself, even if it is another site that makes the request. So a change that comes with the cookie needs two more headers. Without one of them it gets a `403`, and changes nothing:
+
+| Header         | What it has                                                                                      |
+| -------------- | ------------------------------------------------------------------------------------------------ |
+| `Origin`       | The address of the dashboard, `ADMIN_URL`. The browser writes it, and signing in needs it too    |
+| `X-CSRF-Token` | The `csrfToken` that `POST /auth/login` and `GET /auth/session` answer. Each session has its own |
+
+- `requireSession` checks both, so a new route does not have to do anything. A `GET` does not need them, so it can never change anything.
+- To sign in from a terminal, write that header: `curl --header "Origin: http://admin.localhost"`.
+
 ## Queues
 
 What takes a while does not run in the API. The API leaves a job in a queue, and a worker does it. The queues are in Redis, and [BullMQ](https://docs.bullmq.io) handles them.
@@ -240,11 +262,11 @@ Any other error gets a `500` that does not say what happened: the log does. To c
 
 After adding or changing a route:
 
-1. Describe it in the `*.schemas.ts` of its module with `describeRoute()`, as the [sample](#modules) does. Of its errors, only the ones of its own: the ones for a value that is not valid, for not being signed in and for a failure are added by themselves.
+1. Describe it in the `*.schemas.ts` of its module with `describeRoute()`, as the [sample](#modules) does. Of its errors, only the ones of its own: the ones for a value that is not valid, for not being signed in, for a change from another site and for a failure are added by themselves.
 2. If it is the first one of its module, add its paths in `scripts/openapi.ts`.
 3. Run `pnpm run openapi`, and commit `openapi.json` too.
 
-`pnpm test` fails if a route is not in the contract, and says which one. It also fails if `openapi.json` is not the one that the code generates, if it is not valid, or if a route does not ask for a session and the contract says that it does.
+`pnpm test` fails if a route is not in the contract, and says which one. It also fails if `openapi.json` is not the one that the code generates, if it is not valid, or if a route does not ask for a session or for the CSRF token and the contract says that it does.
 
 - `/health` and `/ready` are not in it: only Docker uses them.
 - If a merge leaves a conflict in `openapi.json`, solve the ones of the code and run `pnpm run openapi` again.

@@ -1,8 +1,7 @@
-import { once } from "node:events";
-import type { AddressInfo } from "node:net";
-import { expect, inject, onTestFinished, test, vi } from "vitest";
+import { expect, inject, test, vi } from "vitest";
 import { createUsersModule } from "../src/modules/users/index.js";
 import { hideSecrets } from "../src/shared/hide-secrets.js";
+import { startApi } from "./api.js";
 import { createMigratedDatabase } from "./database.js";
 import { localEnv, start } from "./program.js";
 import { runInTerminal } from "./terminal.js";
@@ -124,17 +123,9 @@ test("an error of the database with the data of a user does not take it to the l
 });
 
 test("no route of the API creates a user", async () => {
-  for (const [name, value] of Object.entries(localEnv())) vi.stubEnv(name, value);
-  const { createApp, createRoutes } = await import("../src/app.js");
-  const { db } = await createMigratedDatabase();
-  const server = createApp(createRoutes({ db })).listen(0);
-  onTestFinished(() => {
-    server.close();
-  });
-  await once(server, "listening");
-  const url = `http://localhost:${(server.address() as AddressInfo).port}/api/v1/users`;
+  const { url } = await startApi();
 
-  const response = await fetch(url, { method: "POST" });
+  const response = await fetch(`${url}/api/v1/users`, { method: "POST" });
 
   expect(response.status).toBe(404);
 });

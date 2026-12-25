@@ -1,6 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { createDocument, type ZodOpenApiPathsObject } from "zod-openapi";
-import { authPaths, sessionCookieName } from "../src/modules/auth/index.js";
+import { authPaths, csrfHeader, sessionCookieName } from "../src/modules/auth/index.js";
 
 // The ones of each module. /health and /ready are not here: only Docker uses them.
 export const paths = { ...authPaths } satisfies ZodOpenApiPathsObject;
@@ -29,6 +29,7 @@ export const createContract = (routes: ZodOpenApiPathsObject = paths) =>
       components: {
         securitySchemes: {
           session: { type: "apiKey", in: "cookie", name: sessionCookieName },
+          csrf: { type: "apiKey", in: "header", name: csrfHeader },
         },
       },
       paths: routes,
