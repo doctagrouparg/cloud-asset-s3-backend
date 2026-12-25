@@ -48,20 +48,21 @@ When a change is saved, the programs start again on their own, and the browser s
 
 The scripts run inside, in `make sh api`:
 
-| Command                 | What it does                                                    |
-| ----------------------- | --------------------------------------------------------------- |
-| `pnpm run lint`         | Checks format, code, migrations and [modules](#modules)         |
-| `pnpm run lint:fix`     | Fixes what can be fixed automatically                           |
-| `pnpm run typecheck`    | Checks types                                                    |
-| `pnpm test`             | Runs the tests                                                  |
-| `pnpm run build`        | Compiles to `dist/`                                             |
-| `pnpm run dev`          | Starts a program and watches `src/`. `make up` already runs it  |
-| `pnpm run generate`     | Writes what the code knows of the tables. What needs it runs it |
-| `pnpm run openapi`      | Writes the [contract](#contract) of the API                     |
-| `pnpm run db:plan`      | Writes a [migration](#database), without applying it            |
-| `pnpm run db:migrate`   | Applies the ones that are missing                               |
-| `pnpm run create-admin` | Creates the [first administrator](#first-administrator)         |
-| `pnpm add`              | Adds a dependency                                               |
+| Command                  | What it does                                                    |
+| ------------------------ | --------------------------------------------------------------- |
+| `pnpm run lint`          | Checks format, code, migrations and [modules](#modules)         |
+| `pnpm run lint:fix`      | Fixes what can be fixed automatically                           |
+| `pnpm run typecheck`     | Checks types                                                    |
+| `pnpm test`              | Runs the tests                                                  |
+| `pnpm run build`         | Compiles to `dist/`                                             |
+| `pnpm run dev`           | Starts a program and watches `src/`. `make up` already runs it  |
+| `pnpm run generate`      | Writes what the code knows of the tables. What needs it runs it |
+| `pnpm run openapi`       | Writes the [contract](#contract) of the API                     |
+| `pnpm run openapi:check` | Says if a change [breaks it](#changes-that-break-it)            |
+| `pnpm run db:plan`       | Writes a [migration](#database), without applying it            |
+| `pnpm run db:migrate`    | Applies the ones that are missing                               |
+| `pnpm run create-admin`  | Creates the [first administrator](#first-administrator)         |
+| `pnpm add`               | Adds a dependency                                               |
 
 The tests use a real PostgreSQL and a real Redis, with databases and queues of their own. Inside the containers, they are the ones of `make up`. Outside, they start others with Docker, and delete them at the end.
 
@@ -247,6 +248,28 @@ After adding or changing a route:
 
 - `/health` and `/ready` are not in it: only Docker uses them.
 - If a merge leaves a conflict in `openapi.json`, solve the ones of the code and run `pnpm run openapi` again.
+- Each version has its own, in its tag. To download the one of `v1.5.0`:
+
+  ```sh
+  curl --fail --remote-name https://raw.githubusercontent.com/doctagrouparg/cloud-asset-s3-backend/v1.5.0/openapi.json
+  ```
+
+### Changes that break it
+
+An SDK that is already installed cannot be updated. So the `Contract` check compares `openapi.json` with the one of the last published version, and fails if a change breaks who already uses it. It says which route and which field. To run it before the pull request: `git fetch --tags` and `pnpm run openapi:check`.
+
+| Goes in                                  | Breaks                                                      |
+| ---------------------------------------- | ----------------------------------------------------------- |
+| A new route, field or optional parameter | One that is removed or has another name, even if deprecated |
+| A new value in a list of an answer       | One that a request could send and now is not accepted       |
+| A looser validation                      | A stricter one, or something that now is required           |
+| A longer text or a bigger number         | Another type, or a field that now can be `null`             |
+
+If it breaks, look first for a way that does not, like adding the new field and keeping the old one. If it is still worth it, copy the lines that the check printed to `BREAKING_CHANGES.md`, under the reason: it lets those through, and who reviews the pull request sees them. Until the SDK is published and the API is deployed for the first time, any change can go in like that. After that, each one is analyzed.
+
+- Until the first version, there is nothing to compare with, so nothing fails.
+- It only sees the shape. A field that means something else, or another default value, goes in without warning.
+- It cannot know if a new `pattern` is looser or stricter, so it always fails.
 
 ## Logs
 
@@ -388,7 +411,7 @@ The queries of a project always filter by it. They go through `db.orm`, which fa
 - A version is a `vX.Y.Z` tag on `master`. Once published, it is never moved or deleted: a mistake is fixed in the next version.
 - After each version, `master` is merged into `develop`.
 
-The checks come from [platform-cicd](https://github.com/doctagrouparg/platform-cicd) and are required to merge into these branches.
+The checks come from [platform-cicd](https://github.com/doctagrouparg/platform-cicd), except the one of the [contract](#changes-that-break-it), and are required to merge into these branches.
 
 ## License
 
