@@ -1,5 +1,5 @@
 import { once } from "node:events";
-import type { Server } from "node:http";
+import { get, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { Router } from "express";
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
@@ -47,8 +47,9 @@ afterAll(() => {
   server.close();
 });
 
-const send = (path: string, init?: RequestInit) =>
-  fetch(`http://localhost:${(server.address() as AddressInfo).port}${path}`, init);
+const port = () => (server.address() as AddressInfo).port;
+
+const send = (path: string, init?: RequestInit) => fetch(`http://localhost:${port()}${path}`, init);
 
 const post = (body: string, type = "application/json") =>
   send("/api/v1/users", { method: "POST", headers: { "Content-Type": type }, body });
@@ -161,4 +162,30 @@ test("an answer that fails halfway is cut, and the API goes on", async () => {
   await expect(response.text()).rejects.toThrow();
   expect(logged).toHaveBeenCalledOnce();
   expect((await send("/api/v1/users")).status).toBe(200);
+});
+
+test.each([
+  [200, "a correct answer", () => send("/api/v1/users")],
+  [400, "a JSON that is not closed", () => post('{"email":')],
+  [404, "a route that does not exist", () => send("/api/v1/nothing")],
+  [500, "a failure", () => send("/api/v1/failure")],
+])("a %i has the security headers: %s", async (status, _, request) => {
+  const response = await request();
+
+  expect(response.status).toBe(status);
+  expect(Object.fromEntries(response.headers)).toMatchObject({
+    "strict-transport-security": expect.stringContaining("max-age="),
+    "content-security-policy": expect.stringContaining("default-src 'self'"),
+    "x-frame-options": "SAMEORIGIN",
+    "x-content-type-options": "nosniff",
+  });
+  expect(response.headers.has("X-Powered-By")).toBe(false);
+});
+
+test("no answer says what the API is made with, even if the address cannot be read", async () => {
+  // Express answers this one by itself, and fetch cannot send it.
+  const [response] = await once(get({ port: port(), path: "http://[::1/" }), "response");
+
+  expect(response.statusCode).toBe(404);
+  expect(response.headers).not.toHaveProperty("x-powered-by");
 });
