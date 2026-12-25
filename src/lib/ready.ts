@@ -8,7 +8,8 @@ import { redis } from "./redis.js";
 
 // What the API needs to do its work.
 const checks = {
-  PostgreSQL: () => prisma.$queryRaw`SELECT 1`,
+  PostgreSQL: () =>
+    prisma.query(prisma.raw.sql`SELECT 1 AS one`.returnsRow({ one: "pg/int4@1" }).build()),
   Redis: () => redis.ping(),
   "The temporary area": async () => {
     const file = join(env.TEMP_DIR, "ready-check");
@@ -22,7 +23,7 @@ const timeLimit = async () => {
   throw new Error("It took more than 5 seconds");
 };
 
-const passes = async ([name, check]: [string, () => Promise<unknown>]) => {
+const passes = async ([name, check]: [string, () => PromiseLike<unknown>]) => {
   try {
     await Promise.race([check(), timeLimit()]);
     return true;

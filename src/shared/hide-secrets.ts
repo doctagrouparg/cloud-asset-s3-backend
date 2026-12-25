@@ -43,10 +43,6 @@ const shapes = [
   /(?<=:\/\/[^\s/:@]*:)[^\s/]+(?=@)/g,
   // An email. In the paths of a stack there are also versions, like express@5.3.0.
   /(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}/gi,
-  // All the values of a query. Prisma copies them when one is not valid.
-  /(?<=invocation:\n\n)\{[\s\S]*?\n\}/g,
-  // The row that made a migration fail.
-  /(?<=\bdetail: )[\s\S]+?(?=\n\n|$)/gi,
 ];
 
 const isBuffer = (value: unknown) =>

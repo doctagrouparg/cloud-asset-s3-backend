@@ -1,6 +1,5 @@
 import { dictionary } from "@zxcvbn-ts/language-common";
 import { z } from "zod";
-import { Role } from "../../generated/prisma/enums.js";
 
 const commonPasswords = new Set(dictionary["passwords-common"]);
 
@@ -27,7 +26,7 @@ export const userSchema = z
     id: z.uuid(),
     email: z.email(),
     name: z.string(),
-    role: z.enum(Role),
+    role: z.enum(["SUPER_ADMIN"]),
   })
   // Its name in the contract.
   .meta({ id: "User" });

@@ -48,19 +48,20 @@ When a change is saved, the programs start again on their own, and the browser s
 
 The scripts run inside, in `make sh api`:
 
-| Command                 | What it does                                                   |
-| ----------------------- | -------------------------------------------------------------- |
-| `pnpm run lint`         | Checks format, code, the Prisma schema and [modules](#modules) |
-| `pnpm run lint:fix`     | Fixes what can be fixed automatically                          |
-| `pnpm run typecheck`    | Checks types                                                   |
-| `pnpm test`             | Runs the tests                                                 |
-| `pnpm run build`        | Compiles to `dist/`                                            |
-| `pnpm run dev`          | Starts a program and watches `src/`. `make up` already runs it |
-| `pnpm run generate`     | Writes the Prisma client. What needs it already runs it        |
-| `pnpm run openapi`      | Writes the [contract](#contract) of the API                    |
-| `pnpm run db:migrate`   | Creates and applies the [migrations](#database)                |
-| `pnpm run create-admin` | Creates the [first administrator](#first-administrator)        |
-| `pnpm add`              | Adds a dependency                                              |
+| Command                 | What it does                                                    |
+| ----------------------- | --------------------------------------------------------------- |
+| `pnpm run lint`         | Checks format, code, migrations and [modules](#modules)         |
+| `pnpm run lint:fix`     | Fixes what can be fixed automatically                           |
+| `pnpm run typecheck`    | Checks types                                                    |
+| `pnpm test`             | Runs the tests                                                  |
+| `pnpm run build`        | Compiles to `dist/`                                             |
+| `pnpm run dev`          | Starts a program and watches `src/`. `make up` already runs it  |
+| `pnpm run generate`     | Writes what the code knows of the tables. What needs it runs it |
+| `pnpm run openapi`      | Writes the [contract](#contract) of the API                     |
+| `pnpm run db:plan`      | Writes a [migration](#database), without applying it            |
+| `pnpm run db:migrate`   | Applies the ones that are missing                               |
+| `pnpm run create-admin` | Creates the [first administrator](#first-administrator)         |
+| `pnpm add`              | Adds a dependency                                               |
 
 The tests use a real PostgreSQL and a real Redis, with databases and queues of their own. Inside the containers, they are the ones of `make up`. Outside, they start others with Docker, and delete them at the end.
 
@@ -96,16 +97,32 @@ PostgreSQL has two users, so that neither a mistake nor an attack on the API can
 
 The first migration gives `app` its permissions on every table that comes after it. The users are not in the migrations: on your machine, `compose.yaml` creates them. In a server, both have to exist before the first deployment, with these names, and `owner` has to own the database.
 
-To change the tables, first change `prisma/schema.prisma`. Then, in `make sh api`:
+To change the tables, first change `prisma/contract.prisma`. Then, in `make sh api`:
 
 ```bash
-pnpm run db:migrate --create-only --name add_projects
+pnpm run db:plan --name add_projects
 ```
 
-It writes the SQL in `prisma/migrations/`, without running it. Read it before going on: to rename a column, Prisma drops it and creates another one, and its data is lost. `pnpm run db:migrate` applies it, and `make up` applies the ones that come from others.
+It writes the migration in `prisma/migrations/app/` and shows its SQL, without running it. Read it before going on. If data would be lost, it stops and asks what was renamed and what was deleted. `pnpm run db:migrate` applies it, and `make up` applies the ones that come from others.
 
+- Commit everything that changes in `prisma/`. Without one of the two commands, `pnpm test` fails.
+- What runs is the `ops.json` of the migration. To add SQL of your own, write it in its `migration.ts`, as the first one does, and run that file with `node`: it writes the other one again.
 - Once a migration ran in a server, it is never changed. The correction is another migration.
-- If one fails, `migrate` ends with an error that says which one and why, and applies no more. What it did before failing stays in the database. Undo it by hand, and then mark it, so that `migrate` tries it again: `pnpm exec prisma migrate resolve --rolled-back` with its name.
+- If one fails, `migrate` ends with an error that says which one and why, and leaves the tables as they were.
+- If the database is of a later version, `migrate` says so and changes nothing. That way, a server can go back to the previous image.
+
+Each migration goes from one version of the tables to another, so two branches cannot add theirs at the same time. In the second one, Git finds a conflict in `prisma/migrations/app/refs/db.json`:
+
+1. Keep the file of `develop`, and delete the folder of your migration.
+2. Write it again with `pnpm run db:plan`.
+3. Your database still has the old one: run `make reset`, `make up` and, inside, `pnpm run db:migrate`.
+
+If `migrate` does not let `make up` finish, `make logs migrate` shows one of these codes:
+
+| Code                               | What happens                                              | What to do                                                                                                                                    |
+| ---------------------------------- | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `MIGRATION.PATH_UNREACHABLE`       | `prisma/contract.prisma` has a change without a migration | Write it with `docker compose run --rm --no-deps api pnpm run db:plan --name add_projects`. Then `make up` and, inside, `pnpm run db:migrate` |
+| `MIGRATION.SIGNATURE_NOT_IN_GRAPH` | The database has a migration that is not in this branch   | `make reset`. It deletes the data                                                                                                             |
 
 ## Files
 
@@ -327,25 +344,27 @@ It runs the checks again, builds the image and leaves it in `ghcr.io/doctagroupa
 
 ## Structure
 
-| Folder             | What goes in it                                                               |
-| ------------------ | ----------------------------------------------------------------------------- |
-| `src/entrypoints/` | One file for each program. `src/main.ts` starts them by their name            |
-| `src/config/`      | Environment variables                                                         |
-| `src/lib/`         | Database, Redis, queues, storage and health                                   |
-| `src/modules/`     | One folder for each module of the API                                         |
-| `src/processing/`  | Image and video processing                                                    |
-| `src/shared/`      | Errors, middlewares, format of the answers, logger and shutdown               |
-| `src/generated/`   | Prisma client. `pnpm run generate` writes it, and it is not committed         |
-| `gate/`            | [Delivery gate](#files). It runs on Cloudflare, so it is not in the image     |
-| `scripts/`         | What only runs to develop, like the one that writes the [contract](#contract) |
-| `prisma/`          | Database schema and migrations                                                |
-| `tests/`           | Tests of the program as a whole. The ones of a single file go next to it      |
+| Folder             | What goes in it                                                                           |
+| ------------------ | ----------------------------------------------------------------------------------------- |
+| `src/entrypoints/` | One file for each program. `src/main.ts` starts them by their name                        |
+| `src/config/`      | Environment variables                                                                     |
+| `src/lib/`         | Database, Redis, queues, storage and health                                               |
+| `src/modules/`     | One folder for each module of the API                                                     |
+| `src/processing/`  | Image and video processing                                                                |
+| `src/shared/`      | Errors, middlewares, format of the answers, logger and shutdown                           |
+| `src/generated/`   | What the code knows of the tables. `pnpm run generate` writes it, and it is not committed |
+| `gate/`            | [Delivery gate](#files). It runs on Cloudflare, so it is not in the image                 |
+| `scripts/`         | What only runs to develop, like the one that writes the [contract](#contract)             |
+| `prisma/`          | Database schema and migrations                                                            |
+| `tests/`           | Tests of the program as a whole. The ones of a single file go next to it                  |
 
 ## Modules
 
 The API is one program, divided in modules. Each one is a folder in `src/modules/`, and the rest of the code can only import its `index.ts`.
 
 To create one, copy the sample, `src/modules/examples/`, and replace `example` with the name of the new one in singular, also in the names of the files. Each file says what goes in it. Nothing uses the sample, and it is not in the image.
+
+The queries of a project always filter by it. They go through `db.orm`, which fails if the value of a filter is `undefined`. `db.sql` does not check it, and without a filter it changes every row.
 
 `pnpm run lint` rejects:
 
