@@ -1,5 +1,6 @@
 import type { Redis } from "ioredis";
 import type { Db } from "../../lib/create-client.js";
+import { createAuditModule } from "../audit/index.js";
 import { createUsersModule } from "../users/index.js";
 import { createAuthController } from "./auth.controller.js";
 import { createAuthRepository } from "./auth.repository.js";
@@ -12,6 +13,7 @@ import { createRequireSession } from "./require-session.js";
 const createModules = (db: Db) => ({
   sessions: createAuthRepository(db),
   users: createUsersModule({ db }).service,
+  audit: createAuditModule({ db }).service,
 });
 
 export interface AuthNeeds extends CsrfNeeds {

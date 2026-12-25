@@ -49,6 +49,25 @@ testInTerminal("creates the first SUPER_ADMIN, and nothing the second time", asy
   expect(again.exitCode, again.screen).toBe(1);
   expect(again.screen).toContain("Ya hay un SUPER_ADMIN");
   expect(await db.orm.public.User.all()).toEqual(created);
+
+  const records = await db.orm.public.AuditLog.all();
+  expect(records).toMatchObject([
+    {
+      actorType: "SYSTEM",
+      actorName: "create-admin",
+      action: "user.created",
+      resourceId: created[0]?.id,
+      projectId: null,
+      changes: {
+        email: { to: "admin@ejemplo.test" },
+        name: { to: "Ana" },
+        role: { to: "SUPER_ADMIN" },
+      },
+    },
+  ]);
+  for (const secret of [password, `${created[0]?.passwordHash}`]) {
+    expect(JSON.stringify(records)).not.toContain(secret);
+  }
 });
 
 // None of these gets to the database: it does not even have the table.

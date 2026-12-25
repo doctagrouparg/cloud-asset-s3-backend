@@ -23,8 +23,8 @@ export const createAuthController = (service: AuthService, csrf: Csrf) => ({
     sendData(response, { user: response.locals.user, csrfToken } satisfies SessionData);
   },
 
-  logOut: async (request: Request, response: Response) => {
-    await service.logOut(readSessionCookie(request));
+  logOut: async (request: Request, response: SessionResponse) => {
+    await service.logOut(readSessionCookie(request), response.locals.actor);
     clearSessionCookie(response);
     sendData(response, null);
   },
