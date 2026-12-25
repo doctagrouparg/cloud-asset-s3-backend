@@ -1,0 +1,34 @@
+import { randomUUID } from "node:crypto";
+import { resolve } from "node:path";
+import { PrismaPg } from "@prisma/adapter-pg";
+import { inject, onTestFinished } from "vitest";
+import { PrismaClient } from "../src/generated/prisma/client.js";
+import { start } from "./program.js";
+
+// Applies the migrations, with the program that does it in the servers.
+export const migrate = (ownerUrl: string, folder?: string) =>
+  start(
+    [resolve("src/main.ts"), "migrate"],
+    { DATABASE_OWNER_URL: ownerUrl, CHECKPOINT_DISABLE: "1" },
+    folder,
+  );
+
+export const connect = (connectionString: string) => {
+  const client = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+  onTestFinished(() => client.$disconnect());
+  return client;
+};
+
+// Each test has its own database, so that it starts empty.
+export async function createDatabase() {
+  const { ownerUrl, appUrl } = inject("database");
+  const name = `test_${randomUUID().replaceAll("-", "")}`;
+  const urlOf = (url: string) => Object.assign(new URL(url), { pathname: name }).href;
+
+  const server = connect(ownerUrl);
+  await server.$executeRawUnsafe(`CREATE DATABASE ${name}`);
+  onTestFinished(async () => {
+    await server.$executeRawUnsafe(`DROP DATABASE ${name} WITH (FORCE)`);
+  });
+  return { ownerUrl: urlOf(ownerUrl), appUrl: urlOf(appUrl) };
+}
