@@ -5,9 +5,21 @@ import { authPaths, csrfHeader, sessionCookieName } from "../src/modules/auth/in
 // The ones of each module. /health and /ready are not here: only Docker uses them.
 export const paths = { ...authPaths } satisfies ZodOpenApiPathsObject;
 
+const limits = [
+  "minLength",
+  "maxLength",
+  "pattern",
+  "minimum",
+  "maximum",
+  "exclusiveMinimum",
+  "exclusiveMaximum",
+  "minItems",
+  "maxItems",
+] as const;
+
 // The contract of the API: what each route receives and what it answers. The types of the dashboard
 // and of the SDK come from it.
-export const createContract = () =>
+export const createContract = (routes: ZodOpenApiPathsObject = paths) =>
   createDocument(
     {
       openapi: "3.1.0",
@@ -20,12 +32,16 @@ export const createContract = () =>
           csrf: { type: "apiKey", in: "header", name: csrfHeader },
         },
       },
-      paths,
+      paths: routes,
     },
     {
       override: ({ jsonSchema, io }) => {
-        // A new field in an answer breaks nobody, so the contract cannot say that there is no other.
-        if (io === "output") delete jsonSchema.additionalProperties;
+        if (io === "output") {
+          // A new field in an answer breaks nobody, so the contract cannot say that there is no other.
+          if (jsonSchema.additionalProperties === false) delete jsonSchema.additionalProperties;
+          // Neither does a longer name: only what the client sends has limits.
+          for (const limit of limits) delete jsonSchema[limit];
+        }
         // The format is enough, and Zod can change how it checks it.
         if (jsonSchema.format) delete jsonSchema.pattern;
       },

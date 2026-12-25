@@ -31,6 +31,7 @@
     "test:image": "vitest run --project image",
     "test:environment": "vitest run --project environment",
     "openapi": "prisma contract emit && tsx scripts/openapi.ts",
+    "openapi:check": "tsx scripts/check-openapi.ts",
     "db:plan": "prisma contract emit && prisma migration plan",
     "db:migrate": "prisma contract emit && prisma db migrate",
     "create-admin": "tsx src/main.ts create-admin"
@@ -53,6 +54,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
+    "@oasdiff/oasdiff": "1.46.0",
     "@seriousme/openapi-schema-validator": "2.12.0",
     "@types/express": "5.0.6",
     "@types/node": "26.6.12",
