@@ -16,8 +16,8 @@ const project = `cloud-asset-s3-test-${process.pid}`;
 
 const compose = (...args: string[]) => {
   const files = ["--file", "compose.yaml", "--file", "tests/compose.yaml"];
-  // compose.yaml asks for the port of the API, which does not start here.
-  const env = { ...process.env, PORT: "0" };
+  // compose.yaml asks for the ports of the API and of the dashboard, which do not start here.
+  const env = { ...process.env, PORT: "0", DASHBOARD_PORT: "0" };
   const command = ["compose", "--project-name", project, ...files, ...args];
   return execFileSync("docker", command, { env, encoding: "utf8", stdio: "pipe" }).trim();
 };

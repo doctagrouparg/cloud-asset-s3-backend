@@ -14,24 +14,35 @@ On Linux, your user has to be the number 1000 (`id -u`). It is the one that the 
 
 ## Development
 
+The [dashboard](https://github.com/doctagrouparg/cloud-asset-s3-frontend) is in another repository. Clone both next to each other, and `make up` starts everything:
+
 ```bash
+git clone https://github.com/doctagrouparg/cloud-asset-s3-backend.git
+git clone https://github.com/doctagrouparg/cloud-asset-s3-frontend.git
+cd cloud-asset-s3-backend
 cp .env.example .env
 make up
 ```
 
-The API answers at http://localhost:3000/api/v1. When a change is saved in `src/`, the programs start again on their own.
+| Address                      | What answers                                                              |
+| ---------------------------- | ------------------------------------------------------------------------- |
+| http://admin.localhost       | The dashboard and, under `/api/`, the API. The browser only uses this one |
+| http://localhost:3000/api/v1 | The API alone                                                             |
+
+When a change is saved, the programs start again on their own, and the browser shows the ones of the dashboard. If its repository is missing, the rest starts the same.
 
 | Command         | What it does                                                    |
 | --------------- | --------------------------------------------------------------- |
-| `make up`       | Starts everything: the five programs, PostgreSQL and Redis      |
+| `make up`       | Starts the five programs, PostgreSQL, Redis and the dashboard   |
 | `make logs api` | Shows what a service says. Without a name, what all of them say |
 | `make sh api`   | Opens a terminal inside a service                               |
 | `make down`     | Stops everything. The data is still there the next time         |
 | `make reset`    | Stops everything and deletes the data                           |
 
-- After a `git pull`, or after a change in `.env`, run `make up` again: the data stays. If `.env.example` has new variables, copy them to your `.env` first.
+- After a `git pull` in either repository, or after a change in `.env`, run `make up` again: the data stays. If `.env.example` has new variables, copy them to your `.env` first.
 - If it says that a service is unhealthy or did not complete, `make logs` with its name says why.
-- Inside the containers, each service is called by its name: `postgres`, `redis`, `api`.
+- Inside the containers, each service is called by its name: `postgres`, `redis`, `api`. The dashboard only reaches the last one.
+- Open the dashboard in Chrome or Firefox. Without HTTPS, Safari does not keep the cookie of a session.
 - In VS Code, the Dev Containers extension opens the code inside the container: _Reopen in Container_.
 
 The scripts run inside, in `make sh api`:
@@ -50,7 +61,7 @@ The scripts run inside, in `make sh api`:
 
 The tests use a real PostgreSQL and a real Redis, with databases and queues of their own. Inside the containers, they are the ones of `make up`. Outside, they start others with Docker, and delete them at the end.
 
-Two of them only run outside, after a `pnpm install`: `pnpm run test:image`, for the image, and `pnpm run test:environment`, for what `make up` starts. They need pnpm on your machine, in the version set by `packageManager` in `package.json`. The version of Node.js is the one of `devEngines`, and pnpm downloads it if it is missing.
+Two of them only run outside, after a `pnpm install`: `pnpm run test:image`, for the image, and `pnpm run test:environment`, for what `make up` starts, with the dashboard if it is there. They need pnpm on your machine, in the version set by `packageManager` in `package.json`. The version of Node.js is the one of `devEngines`, and pnpm downloads it if it is missing.
 
 Direct dependencies use exact versions, and `pnpm-lock.yaml` is always committed.
 
@@ -63,6 +74,7 @@ The programs check theirs when they start. If one is missing or is not valid, th
 | `APP_ENV`            | Where it runs: `local`, `develop`, `staging` or `production`                                                   |
 | `NODE_ENV`           | `production` in the three deployed environments, and the image already has it. If it is missing, `development` |
 | `PORT`               | Port where the API listens. With `make up`, the one of your machine                                            |
+| `DASHBOARD_PORT`     | Port of the dashboard on your machine. Only `make up` uses it                                                  |
 | `DATABASE_URL`       | PostgreSQL connection. It is a secret                                                                          |
 | `DATABASE_OWNER_URL` | The same database, with the user that can change the tables. It is a secret, and only `migrate` needs it       |
 | `REDIS_URL`          | Redis connection. It is a secret                                                                               |
