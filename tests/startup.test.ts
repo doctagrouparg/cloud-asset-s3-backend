@@ -1,5 +1,5 @@
 import { expect, onTestFinished, test, vi } from "vitest";
-import { start, takePort } from "./program.js";
+import { localEnv, start, takePort } from "./program.js";
 
 const password = "not-a-real-password";
 const validEnv = {
@@ -7,6 +7,7 @@ const validEnv = {
   PORT: "3000",
   DATABASE_URL: `postgresql://app:${password}@localhost:5432/cloud_asset_s3`,
   REDIS_URL: `redis://:${password}@localhost:6379`,
+  TEMP_DIR: "/var/tmp",
 };
 
 const startApi = (env: Record<string, string>, ...nodeOptions: string[]) =>
@@ -28,8 +29,7 @@ test("starts with the values of .env.example, and listens on PORT", async () => 
   // A variable of the process wins over the one of the file.
   startApi({ PORT: port }, "--env-file=.env.example");
 
-  // It has no routes yet, so any answer means that it is listening.
-  await vi.waitFor(() => fetch(`http://localhost:${port}`), { timeout: 4_000 });
+  await vi.waitFor(() => fetch(`http://localhost:${port}/health`), { timeout: 4_000 });
 });
 
 test("names the variable that is missing, without showing the value of any other", async () => {
@@ -48,6 +48,7 @@ test("names all the variables that are missing", async () => {
   expect(output).toContain("APP_ENV");
   expect(output).toContain("DATABASE_URL");
   expect(output).toContain("REDIS_URL");
+  expect(output).toContain("TEMP_DIR");
 });
 
 test("rejects an unknown APP_ENV, and says which ones are valid", async () => {
@@ -66,6 +67,12 @@ test("rejects a PORT that is not a number", async () => {
   expect(output).not.toContain(password);
 });
 
+test("rejects a TEMP_DIR that depends on the folder where the program starts", async () => {
+  const output = await failToStart({ ...validEnv, TEMP_DIR: "tmp" });
+
+  expect(output).toContain("TEMP_DIR");
+});
+
 test("only accepts a deployed environment with NODE_ENV=production", async () => {
   const output = await failToStart({ ...validEnv, APP_ENV: "develop" });
 
@@ -76,7 +83,7 @@ test("does not say that it is listening when the port is in use", async () => {
   const { port, release } = await takePort();
   onTestFinished(release);
 
-  const output = await failToStart({ ...validEnv, PORT: port });
+  const output = await failToStart({ ...localEnv(), PORT: port });
 
   expect(output).toMatch(new RegExp(`EADDRINUSE.*${port}`));
   expect(output).not.toContain("listening on");

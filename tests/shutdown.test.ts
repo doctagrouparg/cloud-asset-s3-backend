@@ -1,8 +1,11 @@
 import { expect, test, vi } from "vitest";
-import { start } from "./program.js";
+import { localEnv, start } from "./program.js";
 
-async function startSlowApi() {
-  const api = start(["tests/fixtures/slow-api.ts"]);
+vi.setConfig({ testTimeout: 10_000 });
+
+async function startSlowApi(APP_ENV = "develop") {
+  const env = { ...localEnv(), APP_ENV, NODE_ENV: "production" };
+  const api = start(["tests/fixtures/slow-api.ts", "api"], env);
   await vi.waitFor(() => expect(api.output).toMatch(/port \d+"/), { timeout: 4_000 });
   const url = `http://localhost:${/port (\d+)/.exec(api.output)?.[1]}`;
 
@@ -56,4 +59,29 @@ test("ends at once when it is asked twice", async () => {
 
   await vi.waitFor(() => expect(api.isRunning()).toBe(false));
   expect(api.output).not.toContain("still in progress");
+});
+
+test("a program that is stuck ends by itself, and one that is fine goes on", async () => {
+  const [stuck, fine, local] = await Promise.all([
+    startSlowApi(),
+    startSlowApi(),
+    startSlowApi("local"),
+  ]);
+  await Promise.all([stuck.request("/stuck"), local.request("/stuck")]);
+
+  // It cannot answer to Docker any more.
+  stuck.api.kill("SIGTERM");
+  await stuck.api.endsWith("SIGKILL");
+
+  const lines = stuck.api.lines();
+  expect(lines.at(-1)).toMatchObject({
+    level: "fatal",
+    service: "api",
+    requestId: lines[0].requestId,
+    msg: expect.stringContaining("Stuck for 3 seconds"),
+  });
+  const { answer } = await fine.request("/slow");
+  await expect(answer).resolves.toBe("done");
+  // On a machine to develop, it can be waiting in a breakpoint.
+  expect(local.api.isRunning()).toBe(true);
 });

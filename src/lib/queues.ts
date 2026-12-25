@@ -9,6 +9,7 @@ import {
 import { env } from "../config/env.js";
 import { currentIds, logger, withIds } from "../shared/logger.js";
 import { runUntilStopped } from "../shared/shutdown.js";
+import { startHeartbeat } from "./heartbeat.js";
 import { checkRedis, logRedisError } from "./redis.js";
 
 // A job only says what it is about: createQueue<"assetId">("images"). Its worker looks for the rest
@@ -86,5 +87,6 @@ export async function runWorkers(createWorkers: () => Worker[]) {
   await checkRedis();
 
   workers = createWorkers();
+  startHeartbeat();
   logger.info("Started");
 }

@@ -1,14 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { expect, inject, onTestFinished, test, vi } from "vitest";
 import { localEnv, start, takePort } from "./program.js";
-import { startRedisProxy } from "./redis-proxy.js";
+import { startProxy } from "./proxy.js";
 
 const redisUrl = inject("redisUrl");
 const lossyRedisUrl = inject("lossyRedisUrl");
 // Nothing listens there, so it is like having Redis off.
 const noRedisUrl = "redis://localhost:1";
 
-const redis = await startRedisProxy(redisUrl);
+const redis = await startProxy(redisUrl);
 const env = { ...localEnv(), REDIS_URL: redis.url };
 
 // The queues take REDIS_URL from the environment as soon as they are imported.
@@ -84,7 +84,7 @@ test("when a worker dies, another one does its job", async () => {
 
 test("a worker waits for Redis, and carries on by itself each time that it is back", async () => {
   const { add, startWorker } = createTestQueue();
-  const itsRedis = await startRedisProxy(redisUrl);
+  const itsRedis = await startProxy(redisUrl);
   await itsRedis.turnOff();
   const worker = startWorker({ url: itsRedis.url });
   await worker.logs(says("Redis: ECONNREFUSED"));

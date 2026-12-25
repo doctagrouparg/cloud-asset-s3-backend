@@ -9,6 +9,7 @@ export const env = readEnv(
       PORT: z.coerce.number().int().min(1).max(65535),
       DATABASE_URL: postgresUrl,
       REDIS_URL: z.url({ protocol: /^rediss?$/ }),
+      TEMP_DIR: z.string().startsWith("/"),
     })
     .refine(({ APP_ENV, NODE_ENV }) => APP_ENV === "local" || NODE_ENV === "production", {
       path: ["NODE_ENV"],

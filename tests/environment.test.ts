@@ -67,16 +67,25 @@ test("make up starts everything, and says that the dashboard is missing", async 
   expect(await make("up")).toContain("clone cloud-asset-s3-frontend next to this folder");
 
   expect(await callApi()).toContain("NOT_FOUND");
-  const services = await compose("ps", "--all", "--format={{.Service}} {{.State}} {{.ExitCode}}");
-  expect(services.split("\n").sort()).toEqual([
-    "api running 0",
-    "image-worker running 0",
-    "migrate exited 0",
-    "postgres running 0",
-    "redis running 0",
-    "scheduler running 0",
-    "video-worker running 0",
+  const services = await compose("ps", "--all", "--format={{.Service}} {{.ExitCode}} {{.Health}}");
+  expect(services.split("\n").map((line) => line.trim())).toEqual([
+    "api 0 healthy",
+    "image-worker 0 healthy",
+    "migrate 0",
+    "postgres 0 healthy",
+    "redis 0 healthy",
+    "scheduler 0 healthy",
+    "video-worker 0 healthy",
   ]);
+});
+
+test("the workers can read and delete what the API leaves in the temporary area", async () => {
+  await compose("exec", "-T", "api", "sh", "-c", "echo photo > $TEMP_DIR/asset-1");
+
+  for (const name of ["image-worker", "video-worker", "scheduler"]) {
+    expect(await compose("exec", "-T", name, "sh", "-c", "cat $TEMP_DIR/asset-1")).toBe("photo");
+  }
+  await compose("exec", "-T", "image-worker", "sh", "-c", "rm $TEMP_DIR/asset-1");
 });
 
 test("the tests also run inside, with the database of the environment", async () => {

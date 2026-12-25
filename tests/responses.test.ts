@@ -4,10 +4,13 @@ import type { AddressInfo } from "node:net";
 import { Router } from "express";
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { z } from "zod";
-import { createApp } from "../src/app.js";
 import { NotFoundError } from "../src/shared/errors/app-error.js";
 import { logger } from "../src/shared/logger.js";
 import { sendData } from "../src/shared/responses.js";
+import { localEnv } from "./program.js";
+
+for (const [name, value] of Object.entries(localEnv())) vi.stubEnv(name, value);
+const { createApp } = await import("../src/app.js");
 
 const query = "SELECT * FROM users WHERE id = 1";
 const userSchema = z.object({

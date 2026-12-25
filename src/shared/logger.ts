@@ -18,7 +18,7 @@ export const withIds = <Result>(values: Ids, run: () => Result) => ids.run(value
 export const addIds = (values: Partial<Ids>) => Object.assign(currentIds(), values);
 
 // src/main.ts takes the name of the program from the same place.
-const [, , service = "unknown"] = process.argv;
+export const [, , service = "unknown"] = process.argv;
 // biome-ignore lint/style/noProcessEnv: read-env.ts uses the logger, so the logger cannot use it.
 const version = process.env.APP_VERSION || "unknown";
 

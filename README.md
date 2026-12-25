@@ -79,6 +79,7 @@ The programs check theirs when they start. If one is missing or is not valid, th
 | `DATABASE_URL`       | PostgreSQL connection. It is a secret                                                                          |
 | `DATABASE_OWNER_URL` | The same database, with the user that can change the tables. It is a secret, and only `migrate` needs it       |
 | `REDIS_URL`          | Redis connection. It is a secret                                                                               |
+| `TEMP_DIR`           | Folder where a file waits, from when it arrives until it is processed. All the programs share it               |
 | `APP_VERSION`        | Version that the [logs](#logs) show. Nobody sets it here: the image has it since it is [built](#image)         |
 
 ## Database
@@ -204,6 +205,21 @@ No line shows a password, a key, a token, a cookie, an email, or the name or the
 
 On your machine, Docker keeps up to 30 MB of each service, and deletes the oldest.
 
+## Health
+
+Two addresses say how the API is. They need no key, and only answer `OK` or `Service Unavailable`. The [logs](#logs) have the reason of each `503`, and nothing about the rest.
+
+| Address   | It answers `200` when the API                                                         |
+| --------- | ------------------------------------------------------------------------------------- |
+| `/health` | Is running                                                                            |
+| `/ready`  | Also reaches PostgreSQL and Redis, and can write in `TEMP_DIR`. If not, it is a `503` |
+
+The other programs get no requests, so each one leaves a heartbeat in Redis every minute. After 3 minutes without another one, it counts as down.
+
+Docker asks the API if it is ready, and looks for the heartbeats of the others. `docker compose ps` shows the result.
+
+Docker starts a program again when it ends, but not when it is stuck. So a program that is stuck for 3 minutes ends by itself, and the log says so. With `APP_ENV=local` it does not, because a breakpoint looks the same.
+
 ## Image
 
 One image has the five programs, so all of them always run the same version of the code. The name after it says which one to start:
@@ -223,9 +239,14 @@ docker run --rm --env-file .env --publish 3000:3000 cloud-asset-s3-backend api
 
 A person runs one more by hand, `create-admin`, for the [first administrator](#first-administrator).
 
-When Docker stops a program, it accepts nothing else and finishes what is in progress, for up to 30 seconds. Docker only waits 10 before killing it, so the compose file of the servers needs `stop_grace_period: 40s`.
+When Docker stops a program, it accepts nothing else and finishes what is in progress, for up to 30 seconds. All of them run as `node`, a user without privileges that cannot change the code.
 
-It runs as `node`, a user without privileges that cannot change the code.
+In the compose file of the servers, every program except `migrate` needs:
+
+- `stop_grace_period: 40s`. Docker only waits 10 seconds before killing it.
+- `restart: unless-stopped`. It is how a program starts again after it fails, or after it is stuck.
+- The same volume in `TEMP_DIR`. In `/var/tmp`, a new one already lets `node` write in it.
+- A health check, with the times of `compose.yaml`. For the API, `wget -qO /dev/null http://localhost:3000/ready`. For the others, `node dist/healthcheck.js` and the name of the program.
 
 To build it with the version that its logs show, add `--build-arg APP_VERSION=…`. Without it, they say `unknown`.
 
@@ -251,7 +272,7 @@ It runs the checks again, builds the image and leaves it in `ghcr.io/doctagroupa
 | ------------------ | ------------------------------------------------------------------------ |
 | `src/entrypoints/` | One file for each program. `src/main.ts` starts them by their name       |
 | `src/config/`      | Environment variables                                                    |
-| `src/lib/`         | Database, Redis, queues and storage                                      |
+| `src/lib/`         | Database, Redis, queues, storage and health                              |
 | `src/modules/`     | One folder for each module of the API                                    |
 | `src/processing/`  | Image and video processing                                               |
 | `src/shared/`      | Errors, middlewares, format of the answers, logger and shutdown          |

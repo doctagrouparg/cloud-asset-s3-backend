@@ -1,6 +1,7 @@
 import express, { Router } from "express";
 import helmet from "helmet";
 import { z } from "zod";
+import { isReady } from "./lib/ready.js";
 import { NotFoundError } from "./shared/errors/app-error.js";
 import { errorHandler } from "./shared/errors/error-handler.js";
 import { jsonBody } from "./shared/middlewares/json-body.js";
@@ -20,6 +21,13 @@ export const createApp = (routes = Router()) => {
   // It goes first, so that the errors have its headers too.
   app.use(helmet());
   app.use(requestId);
+  // Docker asks every few seconds, so these two go before the log.
+  app.get("/health", (_request, response) => {
+    response.sendStatus(200);
+  });
+  app.get("/ready", async (_request, response) => {
+    response.sendStatus((await isReady()) ? 200 : 503);
+  });
   app.use(requestLog);
   app.use(jsonBody);
   app.use("/api/v1", routes);

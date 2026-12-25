@@ -32,24 +32,36 @@ const options = () => {
     PORT: "3000",
     DATABASE_URL: "postgresql://app:local@postgres:5432/cloud_asset_s3",
     REDIS_URL: "redis://redis:6379",
+    TEMP_DIR: "/var/tmp",
   };
   const variables = Object.entries(env).flatMap(([key, value]) => ["--env", `${key}=${value}`]);
-  return ["--network", `${inject("network")}`, ...variables];
+  return ["--network", `${inject("network")}`, "--volume", "/var/tmp", ...variables];
 };
 
-test.each([
-  ["api", "API listening"],
-  ["image-worker", "Started"],
-  ["video-worker", "Started"],
-  ["scheduler", "Started"],
-])("%s runs without privileges, and ends well when Docker stops it", async (name, started) => {
-  const container = await docker("run", "--detach", ...options(), image, name);
+// Starts a program like the servers do, and waits until Docker says that it is healthy.
+async function runProgram(name: string, healthCheck: string) {
+  const health = ["--health-cmd", healthCheck, "--health-interval", "1s"];
+  const container = await docker("run", "--detach", ...options(), ...health, image, name);
   onTestFinished(async () => {
-    await docker("rm", "--force", container);
+    await docker("rm", "--force", "--volumes", container);
   });
-  await vi.waitFor(async () => expect(await docker("logs", container)).toContain(started), {
-    timeout: 10_000,
+
+  const inspect = (format: string) => docker("inspect", "--format", format, container);
+  await vi.waitFor(async () => expect(await inspect("{{.State.Health.Status}}")).toBe("healthy"), {
+    timeout: 15_000,
   });
+  return { container, inspect };
+}
+
+const askApi = "wget -qO /dev/null http://localhost:3000/ready";
+
+test.each([
+  ["api", askApi],
+  ["image-worker", "node dist/healthcheck.js image-worker"],
+  ["video-worker", "node dist/healthcheck.js video-worker"],
+  ["scheduler", "node dist/healthcheck.js scheduler"],
+])("%s is healthy without privileges, and ends well when Docker stops it", async (name, check) => {
+  const { container, inspect } = await runProgram(name, check);
 
   const [line] = (await docker("logs", container)).split("\n");
   expect(JSON.parse(`${line}`)).toMatchObject({ service: name, version });
@@ -57,7 +69,15 @@ test.each([
 
   await docker("stop", container);
   // If it had ignored the signal, Docker would have killed it, with 137.
-  expect(await docker("inspect", "--format", "{{.State.ExitCode}}", container)).toBe("0");
+  expect(await inspect("{{.State.ExitCode}}")).toBe("0");
+});
+
+test("a program can kill itself, as it does when it is stuck, and its container ends", async () => {
+  const { container } = await runProgram("api", askApi);
+
+  await docker("exec", container, "pkill", "-KILL", "node");
+
+  expect(await docker("wait", container)).toBe("137");
 });
 
 test("migrate has everything that it needs, and only misses the database", async () => {
