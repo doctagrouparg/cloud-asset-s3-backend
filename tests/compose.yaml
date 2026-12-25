@@ -4,3 +4,19 @@ services:
     ports:
       # Docker picks a free port of this machine.
       - "127.0.0.1::5432"
+
+  redis:
+    ports:
+      - "127.0.0.1::6379"
+
+  # To see that the workers do not start with it.
+  lossy-redis:
+    extends:
+      file: compose.yaml
+      service: redis
+    command: redis-server --maxmemory-policy allkeys-lru
+    volumes:
+      # Its own one, instead of the one of redis.
+      - /data
+    ports:
+      - "127.0.0.1::6379"

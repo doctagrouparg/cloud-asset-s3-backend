@@ -1,5 +1,4 @@
-import { runUntilStopped } from "../shared/shutdown.js";
+import { runWorkers } from "../lib/queues.js";
 
 // It has no work yet: there is no queue to take it from.
-runUntilStopped();
-console.info("video-worker started");
+await runWorkers("video-worker", () => []);

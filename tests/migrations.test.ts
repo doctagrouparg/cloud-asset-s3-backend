@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { expect, inject, onTestFinished, test, vi } from "vitest";
 import { PrismaClient } from "../src/generated/prisma/client.js";
-import { start } from "./program.js";
+import { localEnv, start } from "./program.js";
 
 // The first time, Prisma downloads its engine.
 vi.setConfig({ testTimeout: 60_000 });
@@ -103,9 +103,8 @@ test("lets the application read and write in what a later migration creates", as
   const sql = "CREATE TABLE things (id serial PRIMARY KEY, name text NOT NULL)";
   await migrate(ownerUrl, await addMigration("20990101000000_things", sql)).endsWith(0);
 
-  vi.stubEnv("APP_ENV", "local");
-  vi.stubEnv("PORT", "3000");
-  vi.stubEnv("DATABASE_URL", appUrl);
+  const env = { ...localEnv(), DATABASE_URL: appUrl };
+  for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
   const { prisma } = await import("../src/lib/prisma.js");
   onTestFinished(() => prisma.$disconnect());
 

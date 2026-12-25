@@ -19,7 +19,7 @@
   },
   "overrides": [
     {
-      "includes": ["src/config/read-env.ts", "prisma.config.ts", "tests/postgres.ts"],
+      "includes": ["src/config/read-env.ts", "prisma.config.ts", "tests/services.ts"],
       "linter": {
         "rules": {
           "style": {

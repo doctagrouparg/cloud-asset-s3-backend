@@ -5,6 +5,7 @@ saveExact: true
 allowBuilds:
   "@prisma/engines": false
   esbuild: false
+  msgpackr-extract: false
   prisma: false
 
 # Prisma 7.10.1 brings versions of these with known vulnerabilities. Once a newer one brings them

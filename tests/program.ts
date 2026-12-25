@@ -1,7 +1,15 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { type AddressInfo, createServer } from "node:net";
-import { expect, onTestFinished } from "vitest";
+import { expect, inject, onTestFinished } from "vitest";
+
+// What the programs need to start, with the PostgreSQL and the Redis of the tests.
+export const localEnv = () => ({
+  APP_ENV: "local",
+  PORT: "3000",
+  DATABASE_URL: inject("database").appUrl,
+  REDIS_URL: inject("redisUrl"),
+});
 
 // Starts a program as its own process, which only sees these variables: neither the ones of this
 // machine nor the ones of its .env.
