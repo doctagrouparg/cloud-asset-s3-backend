@@ -1,10 +1,12 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { isIP } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+import { hashPassword } from "../src/modules/users/passwords.js";
 import { takePort } from "./program.js";
 
 // Starts the environment to develop with Docker, so "pnpm test" does not run it: pnpm run
@@ -271,6 +273,25 @@ describe.runIf(existsSync(dashboardCode))("with the dashboard next to this folde
 
     expect(await read(`http://${host}`)).toContain("cloud-asset-s3");
     expect(await read(`http://${host}/api/v1/no-existe`)).toContain("NOT_FOUND");
+  });
+
+  test("the API knows who signs in, even if the request says that it is another one", async () => {
+    const password = "una-buena-clave";
+    await sql(`
+      INSERT INTO "User" (id, email, name, "passwordHash", role, "updatedAt") VALUES
+      (gen_random_uuid(), 'ana@ejemplo.test', 'Ana', '${await hashPassword(password)}', 'SUPER_ADMIN', now())
+    `);
+
+    const { status } = await fetch(`http://${host}/api/v1/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Forwarded-For": "203.0.113.7" },
+      body: JSON.stringify({ email: "ana@ejemplo.test", password }),
+    });
+
+    expect(status).toBe(200);
+    const ip = await sql('SELECT ip FROM "Session"');
+    expect(isIP(ip)).not.toBe(0);
+    expect(ip).not.toBe("203.0.113.7");
   });
 
   test("a change is there as soon as it is saved", async () => {

@@ -24,6 +24,12 @@ export class ValidationError extends AppError {
   }
 }
 
+export class UnauthorizedError extends AppError {
+  constructor(message: string) {
+    super(message, 401, "UNAUTHORIZED");
+  }
+}
+
 export class NotFoundError extends AppError {
   constructor(message = "Recurso no encontrado") {
     super(message, 404, "NOT_FOUND");

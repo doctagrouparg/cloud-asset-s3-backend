@@ -34,3 +34,10 @@ export async function createDatabase() {
   });
   return { ownerUrl: urlOf(ownerUrl), appUrl: urlOf(appUrl) };
 }
+
+export async function createMigratedDatabase() {
+  const { ownerUrl, appUrl } = await createDatabase();
+  await migrate(ownerUrl).endsWith(0);
+  // With the user of the programs, and not with the one of the migrations.
+  return { ownerUrl, appUrl, db: connect(appUrl) };
+}

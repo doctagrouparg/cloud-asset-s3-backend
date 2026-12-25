@@ -2,7 +2,7 @@
 
 API, workers, scheduler, migrations and delivery gate of cloud-asset-s3, the media asset management, optimization, and delivery platform for images and video.
 
-> Work in progress: the five programs start, but only `migrate` has something to do. The [first administrator](#first-administrator) can be created, but there is no way to sign in yet.
+> Work in progress: a person can [sign in](#sessions), and nothing else yet. The dashboard has no page for it, and the workers and the scheduler start, but have nothing to do.
 
 > This repository is public. It holds no keys, addresses, domains or client names, and that includes the tests and `.env.example`.
 
@@ -143,6 +143,23 @@ It asks for the name and, twice, for the password, which is not shown. The passw
 - A password has 12 characters or more, and is not one of the most common ones. Nothing else is asked, like numbers or symbols.
 - The database only keeps its hash, made with Argon2id. `src/modules/users/passwords.ts` has its parameters.
 
+## Sessions
+
+A person signs in to the dashboard with an email and a password, and the browser gets a cookie:
+
+| Route                      | What it does                               |
+| -------------------------- | ------------------------------------------ |
+| `POST /api/v1/auth/login`  | Signs in, with an `email` and a `password` |
+| `GET /api/v1/auth/session` | Says who is signed in, and with which role |
+| `POST /api/v1/auth/logout` | Signs out                                  |
+
+- A session ends after 8 hours without being used, and 7 days after signing in at most. `src/modules/auth/auth.service.ts` has both times.
+- The sessions are in PostgreSQL, and each request looks for its own. So signing out, or disabling a user, counts from the next one.
+- The cookie has a token, and the database only has its hash. The token is not in any answer, and the code of a page cannot read the cookie.
+- Signing in always gives another token. It closes the session that the browser had, and deletes the ones of that person that already ended.
+- An email that nobody has, a wrong password and a disabled user get the same `401`, in the same time.
+- A session keeps the IP address and the browser that it was opened from. The address is the one that Nginx says in `X-Forwarded-For`, as in `nginx.conf`.
+
 ## Queues
 
 What takes a while does not run in the API. The API leaves a job in a queue, and a worker does it. The queues are in Redis, and [BullMQ](https://docs.bullmq.io) handles them.
@@ -187,6 +204,7 @@ Every route starts with `/api/v1`, and every answer has one of these two shapes:
 - `code` never changes, and it is what a program has to look at. `message` is for people: it is in Spanish, and it can change.
 - `requestId` is also in the `X-Request-Id` header of every answer, and in the [logs](#logs).
 - Every answer has the security headers of [Helmet](https://helmet.js.org), with its default values. Nginx does not have to add them: they would arrive twice.
+- Every answer has `Cache-Control: no-store`, so that the browser does not keep a copy of it.
 - Only `VALIDATION_ERROR` has `details`. If the body is missing or cannot be read, `field` is `body`.
 
 | In a route                    | Use                                                           |

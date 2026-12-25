@@ -1,26 +1,45 @@
 import express, { Router } from "express";
 import helmet from "helmet";
 import { z } from "zod";
+import type { Prisma } from "./generated/prisma/client.js";
 import { isReady } from "./lib/ready.js";
+import { createAuthModule } from "./modules/auth/index.js";
 import { NotFoundError } from "./shared/errors/app-error.js";
 import { errorHandler } from "./shared/errors/error-handler.js";
 import { jsonBody } from "./shared/middlewares/json-body.js";
 import { requestId } from "./shared/middlewares/request-id.js";
 import { requestLog } from "./shared/middlewares/request-log.js";
 
+// The routes of all the modules.
+export const createRoutes = (needs: { db: Prisma.TransactionClient; now?: () => Date }) => {
+  const routes = Router();
+
+  routes.use("/auth", createAuthModule(needs).router);
+
+  return routes;
+};
+
 // Builds the API without opening a port, so that the tests can use it too, with their own routes.
-export const createApp = (routes = Router()) => {
+export const createApp = (routes: Router) => {
   // The client reads why a value was rejected, so Zod says it in Spanish. By now it has already
   // checked the environment variables, and what it says about them stays in English.
   z.config(z.locales.es());
 
   const app = express();
+  // Nginx is in front. Without this, everybody would have its IP address. With 1, only what Nginx
+  // says counts, and not what the client could have written in that header.
+  app.set("trust proxy", 1);
   // helmet() also does it, but Express answers by itself when it cannot read the address.
   app.disable("x-powered-by");
 
-  // It goes first, so that the errors have its headers too.
+  // These go first, so that the errors have their headers too.
   app.use(helmet());
   app.use(requestId);
+  // Without it, the browser keeps a copy of the answers, which is still there after signing out.
+  app.use((_request, response, next) => {
+    response.set("Cache-Control", "no-store");
+    next();
+  });
   // Docker asks every few seconds, so these two go before the log.
   app.get("/health", (_request, response) => {
     response.sendStatus(200);
