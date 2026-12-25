@@ -13,6 +13,7 @@ const root = await mkdtemp(join(tmpdir(), "cloud-asset-s3-"));
 const folder = join(root, "cloud-asset-s3-backend");
 const { port, release } = await takePort();
 const dashboardPort = await takePort();
+const mediaPort = await takePort();
 
 const run = async (command: string, ...args: string[]) =>
   (await promisify(execFile)(command, args, { cwd: folder })).stdout.trim();
@@ -24,6 +25,14 @@ const callApi = () => read(`http://localhost:${port}/api/v1`);
 const sql = (query: string) =>
   compose("exec", "-T", "postgres", "psql", "-U", "owner", "-d", "cloud_asset_s3", "-Atc", query);
 const redis = (...args: string[]) => compose("exec", "-T", "redis", "redis-cli", ...args);
+
+// Uploads or reads a file of the storage, with the keys of .env.example, and returns the status.
+const storage = (file: string, ...options: string[]) =>
+  run(
+    ...["curl", "--silent", "--output", "/dev/null", "--write-out", "%{http_code}"],
+    ...["--aws-sigv4", "aws:amz:auto:s3", "--user", "local:local", ...options],
+    `http://media.localhost:${mediaPort.port}/cdn-cgi/local/r2/s3/cloud-asset-s3-local/${file}`,
+  );
 
 // The first time, it also builds the image.
 vi.setConfig({ testTimeout: 600_000 });
@@ -52,7 +61,8 @@ test("make up says which port is in use, and where to change it", async () => {
   const example = await readFile(join(folder, ".env.example"), "utf8");
   const env = example
     .replace(/^PORT=.*/m, `PORT=${port}`)
-    .replace(/^DASHBOARD_PORT=.*/m, `DASHBOARD_PORT=${dashboardPort.port}`);
+    .replace(/^DASHBOARD_PORT=.*/m, `DASHBOARD_PORT=${dashboardPort.port}`)
+    .replace(/^MEDIA_PORT=.*/m, `MEDIA_PORT=${mediaPort.port}`);
   const name = `COMPOSE_PROJECT_NAME=cloud-asset-s3-test-${port}\n`;
   await writeFile(join(folder, ".env"), env + name);
 
@@ -63,6 +73,7 @@ test("make up says which port is in use, and where to change it", async () => {
 
 test("make up starts everything, and says that the dashboard is missing", async () => {
   await release();
+  await mediaPort.release();
 
   expect(await make("up")).toContain("clone cloud-asset-s3-frontend next to this folder");
 
@@ -70,6 +81,7 @@ test("make up starts everything, and says that the dashboard is missing", async 
   const services = await compose("ps", "--all", "--format={{.Service}} {{.ExitCode}} {{.Health}}");
   expect(services.split("\n").map((line) => line.trim())).toEqual([
     "api 0 healthy",
+    "gate 0 healthy",
     "image-worker 0 healthy",
     "migrate 0",
     "postgres 0 healthy",
@@ -90,6 +102,37 @@ test("the workers can read and delete what the API leaves in the temporary area"
 
 test("the tests also run inside, with the database of the environment", async () => {
   await compose("exec", "-T", "api", "pnpm", "test");
+});
+
+test("the delivery gate answers at MEDIA_URL, and the programs reach its bucket", async () => {
+  const mediaUrl = await compose("exec", "-T", "api", "printenv", "MEDIA_URL");
+  expect((await fetch(`${mediaUrl}/access/projects/1.json`)).status).toBe(404);
+
+  const ask = `
+    const { R2_ENDPOINT, R2_BUCKET } = process.env;
+    for (const bucket of [R2_BUCKET, "other"]) {
+      console.log(await (await fetch(R2_ENDPOINT + "/" + bucket)).text());
+    }
+  `;
+  const inside = ["exec", "-T", "image-worker", "node", "--input-type=module", "--eval", ask];
+  const answers = await compose(...inside);
+  // The first one exists, and only the signature is missing.
+  expect(answers).toMatch(/<Message>Authorization<[\s\S]*<Code>NoSuchBucket</);
+});
+
+test("the storage rejects another key", async () => {
+  expect(await storage("one.webp", "--upload-file", "README.md", "--user", "local:other")).toBe(
+    "403",
+  );
+  expect(await storage("one.webp")).toBe("404");
+});
+
+test("the delivery gate and its storage work without a network", async () => {
+  const container = await compose("ps", "--quiet", "gate");
+  const options = ["--rm", "--network", "none", "--volumes-from", container];
+
+  // Its own tests, which upload a file and read it.
+  await run("docker", "run", ...options, "cloud-asset-s3-gate:development", "pnpm", "test");
 });
 
 test("a job survives a restart of all the containers, and it is done once", async () => {
@@ -121,6 +164,18 @@ test("a change is there as soon as it is saved", async () => {
   await vi.waitFor(async () => expect(await callApi()).toContain("Recién cambiado"), {
     timeout: 10_000,
   });
+});
+
+test("a change in the delivery gate is there as soon as it is saved", async () => {
+  const path = join(folder, "gate/src/index.ts");
+  const code = await readFile(path, "utf8");
+
+  await writeFile(path, code.replace("Not Found", "Recién cambiado"));
+
+  await vi.waitFor(
+    async () => expect(await read(`http://localhost:${mediaPort.port}`)).toBe("Recién cambiado"),
+    { timeout: 10_000 },
+  );
 });
 
 test("make logs only shows the service that it was asked for", async () => {
@@ -172,18 +227,21 @@ test("the programs can finish what is in progress when Docker stops them", async
 test("the data survives make down, but not make reset", async () => {
   await sql("CREATE TABLE kept ()");
   await redis("SET", "kept", "yes");
+  expect(await storage("kept.webp", "--upload-file", "README.md")).toBe("200");
 
   await make("down");
   await make("up");
 
   expect(await sql("SELECT to_regclass('kept')")).toBe("kept");
   expect(await redis("GET", "kept")).toBe("yes");
+  expect(await storage("kept.webp")).toBe("200");
 
   await make("reset");
   await make("up");
 
   expect(await sql("SELECT to_regclass('kept')")).toBe("");
   expect(await redis("GET", "kept")).toBe("");
+  expect(await storage("kept.webp")).toBe("404");
 });
 
 // It is in another repository. If it is not next to this one, these are skipped.

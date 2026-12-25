@@ -1,0 +1,32 @@
+{
+  "name": "cloud-asset-s3-gate",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Delivery gate of cloud-asset-s3. It runs on Cloudflare Workers.",
+  "license": "UNLICENSED",
+  "type": "module",
+  "packageManager": "pnpm@12.30.1",
+  "engines": {
+    "node": "26.15.1"
+  },
+  "devEngines": {
+    "runtime": {
+      "name": "node",
+      "version": "26.15.1",
+      "onFail": "download"
+    }
+  },
+  "scripts": {
+    "dev": "exec wrangler dev --ip 0.0.0.0 --port 8787 --show-interactive-dev-session=false",
+    "lint": "wrangler deploy --dry-run",
+    "typecheck": "wrangler types && tsc",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@aws-sdk/client-s3": "3.1197.0",
+    "@types/node": "26.6.12",
+    "typescript": "7.1.2",
+    "vitest": "5.1.2",
+    "wrangler": "4.177.0"
+  }
+}

@@ -16,3 +16,12 @@ jobs:
     uses: doctagrouparg/platform-cicd/.github/workflows/ci.yml@v3.1.0
     with:
       repo-type: deployable
+
+  # It is another package, with its own dependencies.
+  gate:
+    uses: doctagrouparg/platform-cicd/.github/workflows/ci.yml@v3.1.0
+    with:
+      repo-type: deployable
+      working-directory: gate
+      # It is compiled when it is published.
+      build: false

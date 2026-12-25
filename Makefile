@@ -4,6 +4,7 @@
 port-of = $(shell sed -n "s/^$(1)=[^0-9]*\([0-9]*\).*/\1/p" .env)
 PORT ?= $(call port-of,PORT)
 DASHBOARD_PORT ?= $(call port-of,DASHBOARD_PORT)
+MEDIA_PORT ?= $(call port-of,MEDIA_PORT)
 
 # The dashboard is in another repository. If it is missing on this machine, "make up" leaves it out. The
 # other commands always count on it: "make down" has to stop it even if its folder is not there any more.
@@ -33,11 +34,13 @@ endef
 
 up: .env
 	$(call check-port,api 3000,PORT)
+	$(call check-port,gate 8787,MEDIA_PORT)
 	$(if $(dashboard),$(call check-port,nginx 80,DASHBOARD_PORT))
 	@# On Linux, if Docker creates them, only root can write in them.
-	@mkdir -p node_modules $(if $(dashboard),$(dashboard)/node_modules $(dashboard)/.next)
+	@mkdir -p node_modules gate/node_modules $(if $(dashboard),$(dashboard)/node_modules $(dashboard)/.next)
 	docker compose up --build --wait
 	@echo "The API answers at http://localhost:$(PORT)/api/v1"
+	@echo "The delivery gate answers at http://media.localhost:$(MEDIA_PORT)"
 ifneq ($(dashboard),)
 	@echo "The dashboard answers at http://admin.localhost$(if $(filter-out 80,$(DASHBOARD_PORT)),:$(DASHBOARD_PORT))"
 else
