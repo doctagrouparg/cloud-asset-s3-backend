@@ -13,5 +13,5 @@ while (Atomics.wait(beats, 0, last, limitMs) !== "timed-out") last = Atomics.loa
 
 const time = `${limitMs / 1000} seconds`;
 logger.fatal({ requestId }, `Stuck for ${time}: it ends, so that Docker starts it again`);
-// In a thread, process.exit() only ends the thread.
-process.kill(process.pid, "SIGKILL");
+// Without this second, the line can be lost. In a thread, process.exit() only ends the thread.
+setTimeout(() => process.kill(process.pid, "SIGKILL"), 1_000);
