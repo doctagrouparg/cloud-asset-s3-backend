@@ -38,7 +38,7 @@ testInTerminal("creates the first SUPER_ADMIN, and nothing the second time", asy
   expect(screen).toContain("Listo: admin@ejemplo.test ya es SUPER_ADMIN");
   // Neither while it was typed nor after.
   expect(screen).not.toContain(password);
-  const created = await db.user.findMany();
+  const created = await db.orm.public.User.all();
   expect(created).toMatchObject([
     { email: "admin@ejemplo.test", name: "Ana", role: "SUPER_ADMIN", enabled: true },
   ]);
@@ -49,7 +49,7 @@ testInTerminal("creates the first SUPER_ADMIN, and nothing the second time", asy
 
   expect(again.exitCode, again.screen).toBe(1);
   expect(again.screen).toContain("Ya hay un SUPER_ADMIN");
-  expect(await db.user.findMany()).toEqual(created);
+  expect(await db.orm.public.User.all()).toEqual(created);
 });
 
 // None of these gets to the database: it does not even have the table.
@@ -103,23 +103,23 @@ test("two at the same time create only one", async () => {
   );
 
   expect(results.map(({ status }) => status).sort()).toEqual(["fulfilled", "rejected"]);
-  expect(await db.user.count()).toBe(1);
+  expect(await db.orm.public.User.all()).toHaveLength(1);
 });
 
-test("an error of Prisma with the data of a user does not take it to the log", async () => {
-  for (const [name, value] of Object.entries(localEnv())) vi.stubEnv(name, value);
-  const { prisma } = await import("../src/lib/prisma.js");
-  onTestFinished(() => prisma.$disconnect());
+test("an error of the database with the data of a user does not take it to the log", async () => {
+  const { db } = await createMigratedDatabase();
   const user = { email: "ana@ejemplo.test", name: "Ana Real", passwordHash: "$argon2id$not-real" };
 
-  // Prisma checks the values before it uses the database.
-  const error = await prisma.user
-    .create({ data: { ...user, role: "OWNER" as "SUPER_ADMIN" } })
-    .catch((reason) => reason);
+  const error = await db.orm.public.User.create({
+    ...user,
+    role: "OWNER" as "SUPER_ADMIN",
+  }).catch((reason) => reason);
 
-  for (const value of Object.values(user)) expect(error.message).toContain(value);
-  const line = hideSecrets(JSON.stringify({ err: { message: error.message, stack: error.stack } }));
-  expect(line).toContain("prisma.user.create()");
+  // PostgreSQL copies the whole row.
+  for (const value of Object.values(user)) expect(error.detail).toContain(value);
+  const { message, stack } = error;
+  const line = hideSecrets(JSON.stringify({ err: { ...error, message, stack } }));
+  expect(line).toContain("violates check constraint");
   for (const value of Object.values(user)) expect(line).not.toContain(value);
 });
 

@@ -1,26 +1,28 @@
 import type { Example } from "./examples.schemas.js";
 
-// The sample has no table, so this is what Prisma would write from its model. A real module uses
-// Prisma.TransactionClient instead, from src/generated/prisma/client.ts. The whole client fits too.
+// The sample has no table, so this is the part of Prisma that it uses. A real module takes "Db" from
+// src/lib/create-client.ts instead.
 export interface Db {
-  example: {
-    findUnique(query: {
-      where: { projectId_id: { projectId: string; id: string } };
-      select: { id: true; name: true };
-    }): Promise<Example | null>;
+  orm: {
+    public: {
+      Example: {
+        where(filter: { projectId: string; id: string }): {
+          select(...fields: (keyof Example)[]): { first(): Promise<Example | null> };
+        };
+      };
+    };
   };
 }
 
 // The only file that talks to the database. There is no query without the project.
 export const createExamplesRepository = (db: Db) => ({
   find: (projectId: string, id: string): Promise<Example | null> =>
-    db.example.findUnique({
-      // With { projectId, id }, Prisma would ignore a project that is undefined, and find the ones
-      // of all of them. This key fails.
-      where: { projectId_id: { projectId, id } },
+    // In "where", Prisma fails if the project is undefined. In "with" it would leave it out, and find
+    // the ones of all of them.
+    db.orm.public.Example.where({ projectId, id })
       // Only what the module needs, so that nothing else can get out.
-      select: { id: true, name: true },
-    }),
+      .select("id", "name")
+      .first(),
 });
 
 export type ExamplesRepository = ReturnType<typeof createExamplesRepository>;

@@ -1,0 +1,38 @@
+// use prisma-8
+
+capabilities {
+  +postgres18
+  +postgresDriver
+}
+
+enum Role {
+  SUPER_ADMIN
+}
+
+// A person who enters the dashboard. The applications enter with an API key.
+model User {
+  id           Uuid              @id @onCreate(uuid(7))
+  // Always in lower case, so that nobody is there twice.
+  email        String            @unique
+  name         String
+  passwordHash String
+  role         Role
+  enabled      Boolean           @default(true)
+  lastLoginAt  DateTime?
+  createdAt    DateTime          @default(now())
+  updatedAt    temporal.UpdatedAt
+  sessions     Session[]
+}
+
+// A browser where a person signed in. Without its row, its cookie does not work.
+model Session {
+  id         Uuid     @id @onCreate(uuid(7))
+  userId     Uuid
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // The cookie has the token, and it is nowhere else.
+  tokenHash  String   @unique
+  ip         String?
+  userAgent  String?
+  createdAt  DateTime
+  lastUsedAt DateTime
+}

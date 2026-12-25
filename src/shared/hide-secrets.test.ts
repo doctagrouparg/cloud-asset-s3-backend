@@ -66,16 +66,6 @@ test.each([
   ],
   ["one without a user", "redis://:not-real@redis:6379", "redis://:[hidden]@redis:6379"],
   ["an email", "Cannot write to <ana.b+1@mail.example.com>.", "Cannot write to <[hidden]>."],
-  [
-    "the values of a query of Prisma",
-    'Invalid `prisma.asset.create()` invocation:\n\n{\n  data: {\n    name: "ana.jpg",\n    size: "big"\n  }\n}\n\nArgument `size`: Expected Int',
-    "Invalid `prisma.asset.create()` invocation:\n\n[hidden]\n\nArgument `size`: Expected Int",
-  ],
-  [
-    "the row that made a migration fail",
-    "ERROR: it is repeated\nDETAIL: Key (name)=(first\nana.jpg) is duplicated.\n\nThe end",
-    "ERROR: it is repeated\nDETAIL: [hidden]\n\nThe end",
-  ],
 ])("hides %s in the middle of a text", (_, text, expected) => {
   expect(hide(text)).toBe(expected);
   expect(hide({ err: { stack: [text] } })).toEqual({ err: { stack: [expected] } });

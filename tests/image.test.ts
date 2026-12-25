@@ -87,7 +87,7 @@ test("migrate has everything that it needs, and only misses the database", async
 
   await expect(docker("run", ...options, image, "migrate")).rejects.toMatchObject({
     code: 1,
-    stdout: expect.stringContaining("Can't reach database server"),
+    stdout: expect.stringContaining("ECONNREFUSED"),
   });
 });
 
@@ -128,7 +128,6 @@ test("only has what the programs need", async () => {
     "node_modules",
     "package.json",
     "prisma",
-    "prisma.config.ts",
   ]);
   expect(await runInside("find", "/app", "-name", ".env*")).toBe("");
   expect(await runInside("find", "/app/dist", "-name", "*.test.*")).toBe("");

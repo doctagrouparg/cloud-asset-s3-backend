@@ -1,8 +1,8 @@
-import type { Prisma } from "../../generated/prisma/client.js";
+import type { Db } from "../../lib/create-client.js";
 import { createUsersRepository } from "./users.repository.js";
 import { createUsersService } from "./users.service.js";
 
-export const createUsersModule = ({ db }: { db: Prisma.TransactionClient }) => ({
+export const createUsersModule = ({ db }: { db: Db }) => ({
   service: createUsersService(createUsersRepository(db)),
 });
 

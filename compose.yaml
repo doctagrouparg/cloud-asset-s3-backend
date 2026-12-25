@@ -78,7 +78,7 @@ services:
       <<: *heartbeat
       test: node --import tsx src/healthcheck.ts scheduler
 
-  # It runs once and ends. The other programs start after it: they need the client of Prisma.
+  # It runs once and ends. The other programs start after it: they need what "generate" writes.
   migrate:
     <<: *program
     build:
@@ -204,7 +204,7 @@ configs:
   # The two users of the servers, with the names and passwords of .env.example.
   users:
     content: |
-      -- "prisma migrate dev" tries each migration in a new database, so here it can create them.
+      -- Each test has its own database, so here it can create them.
       CREATE ROLE owner LOGIN PASSWORD 'local' CREATEDB;
       CREATE ROLE app LOGIN PASSWORD 'local';
       CREATE DATABASE cloud_asset_s3 OWNER owner;

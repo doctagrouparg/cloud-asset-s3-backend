@@ -1,10 +1,10 @@
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
 import { expect, onTestFinished, test, vi } from "vitest";
-import type { PrismaClient } from "../src/generated/prisma/client.js";
+import type { Db } from "../src/lib/create-client.js";
 import { hashPassword } from "../src/modules/users/passwords.js";
 import { logger } from "../src/shared/logger.js";
-import { connect, createMigratedDatabase } from "./database.js";
+import { createMigratedDatabase, runSql } from "./database.js";
 import { localEnv, start, takePort } from "./program.js";
 
 for (const [name, value] of Object.entries(localEnv())) vi.stubEnv(name, value);
@@ -20,8 +20,14 @@ const passwordHash = await hashPassword(password);
 const ana = { email: "ana@ejemplo.test", name: "Ana", role: "SUPER_ADMIN" } as const;
 const eva = { ...ana, email: "eva@ejemplo.test", name: "Eva" };
 
-const createUser = (db: PrismaClient, user: typeof ana | typeof eva = ana) =>
-  db.user.create({ data: { ...user, passwordHash } });
+const createUser = (db: Db, user: typeof ana | typeof eva = ana) =>
+  db.orm.public.User.create({ ...user, passwordHash });
+
+const disable = (db: Db, { id }: { id: string }) =>
+  db.orm.public.User.where({ id }).updateAndCount({ enabled: false });
+
+const lastLoginOf = async (db: Db, id: string) =>
+  (await db.orm.public.User.where({ id }).first())?.lastLoginAt;
 
 // Sends requests as a browser would: it keeps the cookie, and sends it back.
 const openBrowser = (url: string, cookie?: string) => {
@@ -80,7 +86,7 @@ test("signs in, says who it is, and after signing out the same cookie does not w
     "Secure",
     "SameSite=Lax",
   ]);
-  expect((await db.user.findUniqueOrThrow({ where: { id } })).lastLoginAt).toEqual(now());
+  expect(await lastLoginOf(db, id)).toEqual(now());
   expect(await browser.getSession()).toMatchObject({ status: 200, body: answer });
 
   const thief = browser.copy();
@@ -105,7 +111,7 @@ test("signs in, says who it is, and after signing out the same cookie does not w
 test("does not say if what is wrong is the email or the password, nor by how long it takes", async () => {
   const { db, url } = await startApi();
   await createUser(db);
-  await db.user.update({ where: await createUser(db, eva), data: { enabled: false } });
+  await disable(db, await createUser(db, eva));
   const wrong = {
     // It does not say either that no password is that short.
     password: { email: ana.email, password: "corta" },
@@ -132,7 +138,7 @@ test("does not say if what is wrong is the email or the password, nor by how lon
     .map((values) => values.sort((a, b) => a - b)[2] ?? 0)
     .sort((a, b) => a - b);
   expect(shortest / longest, JSON.stringify(times)).toBeGreaterThan(0.5);
-  expect(await db.session.count()).toBe(0);
+  expect(await db.orm.public.Session.all()).toEqual([]);
 });
 
 test("asks for both", async () => {
@@ -172,16 +178,16 @@ test("a session ends after 7 days, even if it is used every 7 hours", async () =
   expect(await browser.getSession()).toMatchObject({ status: 401 });
 
   await openBrowser(url).logIn();
-  expect(await db.session.count()).toBe(1);
+  expect(await db.orm.public.Session.all()).toHaveLength(1);
 });
 
 test("a user who is disabled is out from the next request", async () => {
   const { db, url } = await startApi();
-  const { id } = await createUser(db);
+  const user = await createUser(db);
   const browser = openBrowser(url);
   await browser.logIn();
 
-  await db.user.update({ where: { id }, data: { enabled: false } });
+  await disable(db, user);
 
   expect(await browser.getSession()).toMatchObject({ status: 401 });
 });
@@ -218,8 +224,7 @@ test("finds the cookie among others, and only by its whole name", async () => {
 
 test("signing in deletes the sessions of that person that already ended, and no other", async () => {
   const { db, url, wait } = await startApi();
-  await createUser(db);
-  await createUser(db, eva);
+  const users = [await createUser(db), await createUser(db, eva)];
   await openBrowser(url).logIn();
   await openBrowser(url).logIn({ email: eva.email, password });
   wait({ hours: 5 });
@@ -229,8 +234,10 @@ test("signing in deletes the sessions of that person that already ended, and no 
 
   await openBrowser(url).logIn();
 
-  expect(await db.session.count({ where: { user: { email: eva.email } } })).toBe(1);
-  expect(await db.session.count({ where: { user: { email: ana.email } } })).toBe(2);
+  const sessions = await db.orm.public.Session.all();
+  expect(users.map(({ id }) => sessions.filter(({ userId }) => userId === id).length)).toEqual([
+    2, 1,
+  ]);
   expect(await open.getSession()).toMatchObject({ status: 200 });
 });
 
@@ -245,7 +252,7 @@ test("the database has where the person signed in from, and only the hash of the
     "X-Forwarded-For": "198.51.100.1, 203.0.113.7",
   });
 
-  const sessions = await db.session.findMany();
+  const sessions = await db.orm.public.Session.all();
   expect(sessions).toMatchObject([
     { ip: "203.0.113.7", userAgent: "A browser", createdAt: now(), lastUsedAt: now() },
   ]);
@@ -257,7 +264,7 @@ test("the last use is written once a minute, and not in each request", async () 
   await createUser(db);
   const browser = openBrowser(url);
   await browser.logIn();
-  const lastUse = async () => (await db.session.findFirstOrThrow()).lastUsedAt;
+  const lastUse = async () => (await db.orm.public.Session.first())?.lastUsedAt;
   const begin = now();
 
   wait({ minutes: 1 });
@@ -285,7 +292,7 @@ test("the cookie of one environment does not work in another", async () => {
 test("if the session cannot be saved nothing changes, and the log does not say who it was", async () => {
   const { appUrl, ownerUrl, db } = await createMigratedDatabase();
   const { id } = await createUser(db);
-  await connect(ownerUrl).$executeRaw`ALTER TABLE "Session" ADD CHECK ("userAgent" <> 'Broken')`;
+  await runSql(ownerUrl, `ALTER TABLE "Session" ADD CHECK ("userAgent" <> 'Broken')`);
   const { port, release } = await takePort();
   await release();
   const env = { ...localEnv(), DATABASE_URL: appUrl, PORT: port };
@@ -297,7 +304,7 @@ test("if the session cannot be saved nothing changes, and the log does not say w
 
   expect(status).toBe(500);
   expect(setCookie).toBeUndefined();
-  expect((await db.user.findUniqueOrThrow({ where: { id } })).lastLoginAt).toBeNull();
+  expect(await lastLoginOf(db, id)).toBeNull();
 
   await browser.logIn();
   await api.logs(({ status }) => status === 200);

@@ -1,7 +1,7 @@
 import express, { Router } from "express";
 import helmet from "helmet";
 import { z } from "zod";
-import type { Prisma } from "./generated/prisma/client.js";
+import type { Db } from "./lib/create-client.js";
 import { isReady } from "./lib/ready.js";
 import { createAuthModule } from "./modules/auth/index.js";
 import { NotFoundError } from "./shared/errors/app-error.js";
@@ -11,7 +11,7 @@ import { requestId } from "./shared/middlewares/request-id.js";
 import { requestLog } from "./shared/middlewares/request-log.js";
 
 // The routes of all the modules.
-export const createRoutes = (needs: { db: Prisma.TransactionClient; now?: () => Date }) => {
+export const createRoutes = (needs: { db: Db; now?: () => Date }) => {
   const routes = Router();
 
   routes.use("/auth", createAuthModule(needs).router);

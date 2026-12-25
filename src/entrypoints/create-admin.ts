@@ -52,5 +52,5 @@ try {
   if (error instanceof Error && error.name === "AbortError") end("\nCancelado: no se creó nada");
   throw error;
 } finally {
-  await prisma.$disconnect();
+  await prisma.close();
 }
