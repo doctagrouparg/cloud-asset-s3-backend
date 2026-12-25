@@ -22,11 +22,14 @@ export const newUserSchema = z.object({
 export type NewUser = z.infer<typeof newUserSchema>;
 
 // What the rest of the code, and the client, can know about a user.
-export const userSchema = z.object({
-  id: z.uuid(),
-  email: z.email(),
-  name: z.string(),
-  role: z.enum(Role),
-});
+export const userSchema = z
+  .object({
+    id: z.uuid(),
+    email: z.email(),
+    name: z.string(),
+    role: z.enum(Role),
+  })
+  // Its name in the contract.
+  .meta({ id: "User" });
 
 export type User = z.infer<typeof userSchema>;

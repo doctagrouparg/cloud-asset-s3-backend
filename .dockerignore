@@ -18,9 +18,11 @@ src/generated
 .vscode
 *.md
 gate
+scripts
 tests
 **/*.test.ts
 biome.json
 compose.yaml
 Makefile
+openapi.json
 vitest.config.ts

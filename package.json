@@ -30,6 +30,7 @@
     "test": "prisma generate && vitest run --project unit --project integration",
     "test:image": "vitest run --project image",
     "test:environment": "vitest run --project environment",
+    "openapi": "prisma generate && tsx scripts/openapi.ts",
     "db:migrate": "prisma generate && prisma migrate dev",
     "create-admin": "tsx src/main.ts create-admin"
   },
@@ -47,11 +48,13 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
+    "@seriousme/openapi-schema-validator": "2.12.0",
     "@types/express": "5.0.6",
     "@types/node": "26.6.12",
     "dependency-cruiser": "18.9.1",
     "tsx": "4.23.16",
     "typescript": "7.1.2",
-    "vitest": "5.1.2"
+    "vitest": "5.1.2",
+    "zod-openapi": "6.0.3"
   }
 }

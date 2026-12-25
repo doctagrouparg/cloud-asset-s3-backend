@@ -57,6 +57,7 @@ The scripts run inside, in `make sh api`:
 | `pnpm run build`        | Compiles to `dist/`                                            |
 | `pnpm run dev`          | Starts a program and watches `src/`. `make up` already runs it |
 | `pnpm run generate`     | Writes the Prisma client. What needs it already runs it        |
+| `pnpm run openapi`      | Writes the [contract](#contract) of the API                    |
 | `pnpm run db:migrate`   | Creates and applies the [migrations](#database)                |
 | `pnpm run create-admin` | Creates the [first administrator](#first-administrator)        |
 | `pnpm add`              | Adds a dependency                                              |
@@ -215,6 +216,21 @@ Every route starts with `/api/v1`, and every answer has one of these two shapes:
 
 Any other error gets a `500` that does not say what happened: the log does. To check something that the client did not send, like the answer of another service, use `safeParse()`. With `parse()`, the client would get a `400` for a mistake that is not its own.
 
+## Contract
+
+`openapi.json` says what each route receives and what it answers. The types of the dashboard and of the SDK come from it. Nobody writes it by hand: it comes from the same Zod schemas that check each request.
+
+After adding or changing a route:
+
+1. Describe it in the `*.schemas.ts` of its module with `describeRoute()`, as the [sample](#modules) does. Of its errors, only the ones of its own: the ones for a value that is not valid, for not being signed in and for a failure are added by themselves.
+2. If it is the first one of its module, add its paths in `scripts/openapi.ts`.
+3. Run `pnpm run openapi`, and commit `openapi.json` too.
+
+`pnpm test` fails if a route is not in the contract, and says which one. It also fails if `openapi.json` is not the one that the code generates, if it is not valid, or if a route does not ask for a session and the contract says that it does.
+
+- `/health` and `/ready` are not in it: only Docker uses them.
+- If a merge leaves a conflict in `openapi.json`, solve the ones of the code and run `pnpm run openapi` again.
+
 ## Logs
 
 The programs log with `logger`, from `src/shared/logger.ts`. Every line is a JSON:
@@ -311,18 +327,19 @@ It runs the checks again, builds the image and leaves it in `ghcr.io/doctagroupa
 
 ## Structure
 
-| Folder             | What goes in it                                                           |
-| ------------------ | ------------------------------------------------------------------------- |
-| `src/entrypoints/` | One file for each program. `src/main.ts` starts them by their name        |
-| `src/config/`      | Environment variables                                                     |
-| `src/lib/`         | Database, Redis, queues, storage and health                               |
-| `src/modules/`     | One folder for each module of the API                                     |
-| `src/processing/`  | Image and video processing                                                |
-| `src/shared/`      | Errors, middlewares, format of the answers, logger and shutdown           |
-| `src/generated/`   | Prisma client. `pnpm run generate` writes it, and it is not committed     |
-| `gate/`            | [Delivery gate](#files). It runs on Cloudflare, so it is not in the image |
-| `prisma/`          | Database schema and migrations                                            |
-| `tests/`           | Tests of the program as a whole. The ones of a single file go next to it  |
+| Folder             | What goes in it                                                               |
+| ------------------ | ----------------------------------------------------------------------------- |
+| `src/entrypoints/` | One file for each program. `src/main.ts` starts them by their name            |
+| `src/config/`      | Environment variables                                                         |
+| `src/lib/`         | Database, Redis, queues, storage and health                                   |
+| `src/modules/`     | One folder for each module of the API                                         |
+| `src/processing/`  | Image and video processing                                                    |
+| `src/shared/`      | Errors, middlewares, format of the answers, logger and shutdown               |
+| `src/generated/`   | Prisma client. `pnpm run generate` writes it, and it is not committed         |
+| `gate/`            | [Delivery gate](#files). It runs on Cloudflare, so it is not in the image     |
+| `scripts/`         | What only runs to develop, like the one that writes the [contract](#contract) |
+| `prisma/`          | Database schema and migrations                                                |
+| `tests/`           | Tests of the program as a whole. The ones of a single file go next to it      |
 
 ## Modules
 

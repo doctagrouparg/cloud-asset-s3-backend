@@ -14,5 +14,7 @@ export const createExamplesModule = ({ db }: { db: Db }) => {
   return { router, service };
 };
 
+// For the contract.
+export { examplesPaths } from "./examples.schemas.js";
 // What another module receives when it needs this one.
 export type { ExamplesService } from "./examples.service.js";

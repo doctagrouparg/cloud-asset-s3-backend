@@ -1,6 +1,6 @@
 import type { CookieOptions, Request, Response } from "express";
 
-const name = "__Host-cloud_asset_s3_session";
+export const sessionCookieName = "__Host-cloud_asset_s3_session";
 
 const options = {
   // The code of a page cannot read it.
@@ -14,11 +14,12 @@ const options = {
 } satisfies CookieOptions;
 
 export const setSessionCookie = (response: Response, token: string, maxAge: number) =>
-  response.cookie(name, token, { ...options, maxAge });
+  response.cookie(sessionCookieName, token, { ...options, maxAge });
 
 // With other options, the browser would not delete it.
-export const clearSessionCookie = (response: Response) => response.clearCookie(name, options);
+export const clearSessionCookie = (response: Response) =>
+  response.clearCookie(sessionCookieName, options);
 
-const shape = new RegExp(`(?:^|;\\s*)${name}=([^;\\s]+)`);
+const shape = new RegExp(`(?:^|;\\s*)${sessionCookieName}=([^;\\s]+)`);
 
 export const readSessionCookie = ({ headers }: Request) => headers.cookie?.match(shape)?.[1];
