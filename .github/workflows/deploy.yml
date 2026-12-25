@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   deploy:
-    uses: doctagrouparg/platform-cicd/.github/workflows/deploy.yml@v3.0.0
+    uses: doctagrouparg/platform-cicd/.github/workflows/deploy.yml@v3.1.0
     permissions:
       contents: read
       # To publish the image.
