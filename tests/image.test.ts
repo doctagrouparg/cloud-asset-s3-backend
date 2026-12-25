@@ -112,6 +112,7 @@ test("only has what the programs need", async () => {
   ]);
   expect(await runInside("find", "/app", "-name", ".env*")).toBe("");
   expect(await runInside("find", "/app/dist", "-name", "*.test.*")).toBe("");
+  expect(await runInside("find", "/app/dist", "-name", "examples*")).toBe("");
 
   const installed = (await runInside("ls", "/app/node_modules/.pnpm")).split("\n");
   for (const name of Object.keys(manifest.devDependencies)) {

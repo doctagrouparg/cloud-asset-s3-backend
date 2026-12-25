@@ -1,8 +1,7 @@
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
 import { expect, inject, onTestFinished, test, vi } from "vitest";
-import { createUsersRepository } from "../src/modules/users/users.repository.js";
-import { createUsersService } from "../src/modules/users/users.service.js";
+import { createUsersModule } from "../src/modules/users/index.js";
 import { hideSecrets } from "../src/shared/hide-secrets.js";
 import { connect, createDatabase, migrate } from "./database.js";
 import { localEnv, start } from "./program.js";
@@ -102,7 +101,7 @@ test.each([
 
 test("two at the same time create only one", async () => {
   const { db } = await createMigratedDatabase();
-  const users = createUsersService(createUsersRepository(db));
+  const users = createUsersModule({ db }).service;
 
   const results = await Promise.allSettled(
     ["ana@ejemplo.test", "eva@ejemplo.test"].map((email) =>
