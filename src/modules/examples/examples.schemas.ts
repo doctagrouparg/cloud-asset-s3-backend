@@ -15,7 +15,7 @@ export const examplesPaths = {
   "/examples/{id}": {
     get: describeRoute({
       summary: "Gets an example",
-      access: "session",
+      access: "read",
       params: exampleParamsSchema,
       data: exampleSchema,
       errors: ["NOT_FOUND"],

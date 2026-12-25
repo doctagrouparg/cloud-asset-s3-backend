@@ -1,0 +1,93 @@
+import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import type { AddressInfo } from "node:net";
+import { Redis } from "ioredis";
+import { inject, onTestFinished, vi } from "vitest";
+import type { Db } from "../src/lib/create-client.js";
+import { hashPassword } from "../src/modules/users/passwords.js";
+import { logger } from "../src/shared/logger.js";
+import { createMigratedDatabase } from "./database.js";
+import { localEnv } from "./program.js";
+
+for (const [name, value] of Object.entries(localEnv())) vi.stubEnv(name, value);
+const { createApp, createRoutes } = await import("../src/app.js");
+
+export { createApp, createRoutes };
+
+// Without its lines, the ones of the tests can be read.
+logger.level = "silent";
+
+export const adminUrl = "http://admin.localhost";
+export const createSettings = () => ({ adminUrl, sessionSecret: randomUUID() });
+
+// The real API, with its own database, its own part of Redis and a clock that only moves when the
+// test says so.
+export async function startApi({ redisUrl = inject("redisUrl") } = {}) {
+  const { db, ownerUrl } = await createMigratedDatabase();
+  const keyPrefix = `test-${randomUUID()}:`;
+  // With the time limit of src/lib/redis.ts.
+  const redis = new Redis(redisUrl, { keyPrefix, commandTimeout: 2_000 });
+  // One test turns it off.
+  redis.on("error", () => {});
+  onTestFinished(() => redis.disconnect());
+  await once(redis, "ready");
+
+  let time = Date.parse("2026-12-25T12:00:00Z");
+  const now = () => new Date(time);
+  const server = createApp(createRoutes({ db, redis, now, ...createSettings() })).listen(0);
+  onTestFinished(() => {
+    server.close();
+  });
+  await once(server, "listening");
+
+  const url = `http://localhost:${(server.address() as AddressInfo).port}`;
+  const wait = ({ hours = 0, minutes = 0 }) => {
+    time += (hours * 60 + minutes) * 60_000;
+  };
+  return { db, ownerUrl, redis, url, wait, now };
+}
+
+export const cookieName = "__Host-cloud_asset_s3_session";
+export const password = "una-buena-clave";
+export const passwordHash = await hashPassword(password);
+export const ana = { email: "ana@ejemplo.test", name: "Ana", role: "SUPER_ADMIN" } as const;
+export const eva = { ...ana, email: "eva@ejemplo.test", name: "Eva" };
+
+export const createUser = (db: Db, user: typeof ana | typeof eva = ana) =>
+  db.orm.public.User.create({ ...user, passwordHash });
+
+type Headers = Record<string, string | undefined>;
+interface Answer {
+  data?: { csrfToken?: string } | null;
+  error?: { code: string; message: string; requestId: string };
+}
+
+// Sends requests as the dashboard would in a browser. It keeps the cookie and the CSRF token, and
+// sends them back. A header that is undefined is not sent.
+export const openBrowser = (url: string, cookie?: string, csrfToken?: string) => {
+  const send = async (method: string, path: string, body?: unknown, headers: Headers = {}) => {
+    const ofChanges = method === "POST" && { Origin: adminUrl, "X-CSRF-Token": csrfToken };
+    const all = { "Content-Type": "application/json", cookie, ...ofChanges, ...headers };
+    const response = await fetch(`${url}/api/v1/auth${path}`, {
+      method,
+      headers: Object.entries(all).filter((it): it is [string, string] => it[1] !== undefined),
+      ...(body !== undefined && { body: typeof body === "string" ? body : JSON.stringify(body) }),
+    });
+    const [setCookie] = response.headers.getSetCookie();
+    if (setCookie) cookie = setCookie.split(";")[0];
+    const answer = (await response.json()) as Answer;
+    csrfToken = answer.data?.csrfToken ?? csrfToken;
+    const retryAfter = response.headers.get("Retry-After");
+    return { status: response.status, setCookie, retryAfter, body: answer };
+  };
+  return {
+    send,
+    logIn: (credentials: object = { email: ana.email, password }, headers: Headers = {}) =>
+      send("POST", "/login", credentials, headers),
+    getSession: (headers: Headers = {}) => send("GET", "/session", undefined, headers),
+    logOut: (headers: Headers = {}) => send("POST", "/logout", undefined, headers),
+    copy: () => openBrowser(url, cookie, csrfToken),
+    token: () => cookie?.replace(`${cookieName}=`, ""),
+    csrfToken: () => csrfToken,
+  };
+};

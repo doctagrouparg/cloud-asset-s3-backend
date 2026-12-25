@@ -1,72 +1,25 @@
-import { once } from "node:events";
-import type { AddressInfo } from "node:net";
-import { expect, onTestFinished, test, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 import type { Db } from "../src/lib/create-client.js";
-import { hashPassword } from "../src/modules/users/passwords.js";
-import { logger } from "../src/shared/logger.js";
+import {
+  ana,
+  cookieName,
+  createUser,
+  eva,
+  openBrowser,
+  password,
+  passwordHash,
+  startApi,
+} from "./api.js";
 import { createMigratedDatabase, runSql } from "./database.js";
 import { localEnv, start, takePort } from "./program.js";
 
-for (const [name, value] of Object.entries(localEnv())) vi.stubEnv(name, value);
-const { createApp, createRoutes } = await import("../src/app.js");
-
 vi.setConfig({ testTimeout: 30_000 });
-// Without its lines, the ones of the tests can be read.
-logger.level = "silent";
-
-const cookieName = "__Host-cloud_asset_s3_session";
-const password = "una-buena-clave";
-const passwordHash = await hashPassword(password);
-const ana = { email: "ana@ejemplo.test", name: "Ana", role: "SUPER_ADMIN" } as const;
-const eva = { ...ana, email: "eva@ejemplo.test", name: "Eva" };
-
-const createUser = (db: Db, user: typeof ana | typeof eva = ana) =>
-  db.orm.public.User.create({ ...user, passwordHash });
 
 const disable = (db: Db, { id }: { id: string }) =>
   db.orm.public.User.where({ id }).updateAndCount({ enabled: false });
 
 const lastLoginOf = async (db: Db, id: string) =>
   (await db.orm.public.User.where({ id }).first())?.lastLoginAt;
-
-// Sends requests as a browser would: it keeps the cookie, and sends it back.
-const openBrowser = (url: string, cookie?: string) => {
-  const send = async (method: string, path: string, body?: unknown, headers = {}) => {
-    const response = await fetch(`${url}/api/v1/auth${path}`, {
-      method,
-      headers: { "Content-Type": "application/json", ...(cookie ? { cookie } : {}), ...headers },
-      ...(body !== undefined && { body: JSON.stringify(body) }),
-    });
-    const [setCookie] = response.headers.getSetCookie();
-    if (setCookie) cookie = setCookie.split(";")[0];
-    return { status: response.status, setCookie, body: await response.json() };
-  };
-  return {
-    logIn: (credentials: object = { email: ana.email, password }, headers = {}) =>
-      send("POST", "/login", credentials, headers),
-    getSession: () => send("GET", "/session"),
-    logOut: () => send("POST", "/logout"),
-    copy: () => openBrowser(url, cookie),
-    token: () => cookie?.replace(`${cookieName}=`, ""),
-  };
-};
-
-// The real API, with its own database and a clock that only moves when the test says so.
-async function startApi() {
-  const { db } = await createMigratedDatabase();
-  let time = Date.parse("2026-12-25T12:00:00Z");
-  const server = createApp(createRoutes({ db, now: () => new Date(time) })).listen(0);
-  onTestFinished(() => {
-    server.close();
-  });
-  await once(server, "listening");
-
-  const url = `http://localhost:${(server.address() as AddressInfo).port}`;
-  const wait = ({ hours = 0, minutes = 0 }) => {
-    time += (hours * 60 + minutes) * 60_000;
-  };
-  return { db, url, wait, now: () => new Date(time) };
-}
 
 test("signs in, says who it is, and after signing out the same cookie does not work", async () => {
   const { db, url, now } = await startApi();
@@ -76,7 +29,8 @@ test("signs in, says who it is, and after signing out the same cookie does not w
 
   const { status, body, setCookie } = await browser.logIn({ email: "Ana@Ejemplo.test", password });
 
-  const answer = { data: { user: { id, ...ana } }, meta: {} };
+  const csrfToken = expect.stringMatching(/^[\w-]{43}$/);
+  const answer = { data: { user: { id, ...ana }, csrfToken }, meta: {} };
   expect({ status, body }).toEqual({ status: 200, body: answer });
   expect(setCookie?.split("; ").slice(1)).toEqual([
     `Max-Age=${7 * 24 * 60 * 60}`,
@@ -131,7 +85,8 @@ test("does not say if what is wrong is the email or the password, nor by how lon
         message: "El correo o la contraseña no son correctos",
         requestId: expect.any(String),
       };
-      expect(answer).toEqual({ status: 401, body: { error } });
+      expect(answer).toMatchObject({ status: 401, setCookie: undefined, retryAfter: null });
+      expect(answer.body).toEqual({ error });
     }
   }
   const [shortest = 0, , longest = 0] = Object.values(times)

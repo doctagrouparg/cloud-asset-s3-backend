@@ -1,7 +1,7 @@
 import type { ErrorRequestHandler } from "express";
 import { z } from "zod";
 import { logger } from "../logger.js";
-import { AppError, ValidationError } from "./app-error.js";
+import { AppError, RateLimitedError, ValidationError } from "./app-error.js";
 
 const toAppError = (error: unknown) => {
   if (error instanceof AppError) return error;
@@ -35,6 +35,7 @@ export const errorHandler: ErrorRequestHandler = (error, _request, response, _ne
 
   const { statusCode, code, message, details } =
     known ?? new AppError("Error interno del servidor", "INTERNAL_ERROR");
+  if (known instanceof RateLimitedError) response.set("Retry-After", `${known.retryAfter}`);
   // The route could have set another type before it failed.
   response.status(statusCode).type("json");
   response.json({ error: { code, message, requestId, details } });

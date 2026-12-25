@@ -46,6 +46,7 @@ services:
       # Inside it is always this one. The one of .env is for this machine.
       PORT: 3000
       MEDIA_URL: http://media.localhost:${MEDIA_PORT:?copy its line from .env.example to .env}
+      ADMIN_URL: http://admin.localhost:${DASHBOARD_PORT:?copy its line from .env.example to .env}
     ports:
       - "127.0.0.1:${PORT:?copy its line from .env.example to .env}:3000"
     networks:

@@ -3,6 +3,7 @@ import { UnauthorizedError } from "../../shared/errors/app-error.js";
 import type { UsersService } from "../users/index.js";
 import type { AuthRepository } from "./auth.repository.js";
 import type { Credentials } from "./auth.schemas.js";
+import type { LoginAttempts } from "./login-attempts.js";
 
 const minute = 60_000;
 const hour = 60 * minute;
@@ -17,6 +18,7 @@ interface Modules {
 }
 
 interface Needs extends Modules {
+  attempts: LoginAttempts;
   now: () => Date;
   // Runs it with the two of one transaction: everything changes, or nothing.
   inTransaction: (run: (modules: Modules) => Promise<void>) => Promise<void>;
@@ -35,9 +37,11 @@ const hashOf = (token: string) => hash("sha256", token, "base64url");
 
 const before = (time: Date, ms: number) => new Date(time.getTime() - ms);
 
-export const createAuthService = ({ sessions, users, now, inTransaction }: Needs) => ({
+export const createAuthService = ({ sessions, users, attempts, now, inTransaction }: Needs) => ({
   async logIn(credentials: Credentials, { token: oldToken, ...browser }: Browser) {
-    const user = await users.findByPassword(credentials);
+    const user = await attempts.limit({ email: credentials.email, ip: browser.ip }, () =>
+      users.findByPassword(credentials),
+    );
     // It does not say which one is wrong, or if the user is disabled.
     if (!user) throw new UnauthorizedError("El correo o la contraseña no son correctos");
 

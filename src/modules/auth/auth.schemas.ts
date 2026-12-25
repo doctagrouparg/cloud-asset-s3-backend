@@ -11,8 +11,11 @@ export const credentialsSchema = z.object({
 
 export type Credentials = z.infer<typeof credentialsSchema>;
 
-// Who is signed in.
-export const sessionSchema = z.object({ user: userSchema });
+// Who is signed in, and what their changes have to bring.
+export const sessionSchema = z.object({
+  user: userSchema,
+  csrfToken: z.string().meta({ description: "It goes in X-CSRF-Token, in every change" }),
+});
 
 export type SessionData = z.infer<typeof sessionSchema>;
 
@@ -24,17 +27,17 @@ export const authPaths = {
       access: "public",
       body: credentialsSchema,
       data: sessionSchema,
-      errors: ["UNAUTHORIZED"],
+      errors: ["UNAUTHORIZED", "FORBIDDEN", "RATE_LIMITED"],
     }),
   },
   "/auth/session": {
     get: describeRoute({
       summary: "Says who is signed in",
-      access: "session",
+      access: "read",
       data: sessionSchema,
     }),
   },
   "/auth/logout": {
-    post: describeRoute({ summary: "Signs out", access: "session", data: z.null() }),
+    post: describeRoute({ summary: "Signs out", access: "change", data: z.null() }),
   },
 } satisfies ZodOpenApiPathsObject;

@@ -284,7 +284,12 @@ describe.runIf(existsSync(dashboardCode))("with the dashboard next to this folde
 
     const { status } = await fetch(`http://${host}/api/v1/auth/login`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-Forwarded-For": "203.0.113.7" },
+      headers: {
+        "Content-Type": "application/json",
+        // The browser writes this one.
+        Origin: `http://${host}`,
+        "X-Forwarded-For": "203.0.113.7",
+      },
       body: JSON.stringify({ email: "ana@ejemplo.test", password }),
     });
 
