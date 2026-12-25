@@ -1,6 +1,7 @@
-import type { Prisma, PrismaClient } from "../../generated/prisma/client.js";
+import type { Prisma } from "../../generated/prisma/client.js";
+import type { User } from "./users.schemas.js";
 
-export const createUsersRepository = (db: PrismaClient) => ({
+export const createUsersRepository = (db: Prisma.TransactionClient) => ({
   // Returns whether it created it. If there is already one, it changes nothing.
   createFirstSuperAdmin: (data: Omit<Prisma.UserCreateInput, "role">) =>
     db.$transaction(async (tx) => {
@@ -12,6 +13,19 @@ export const createUsersRepository = (db: PrismaClient) => ({
       await tx.user.create({ data: { ...data, role: "SUPER_ADMIN" } });
       return true;
     }),
+
+  // The hash never leaves this module.
+  findPasswordHash: (email: string) =>
+    db.user.findUnique({ where: { email }, select: { id: true, passwordHash: true } }),
+
+  findEnabled: (id: string): Promise<User | null> =>
+    db.user.findUnique({
+      where: { id, enabled: true },
+      select: { id: true, email: true, name: true, role: true },
+    }),
+
+  setLastLogin: (id: string, lastLoginAt: Date) =>
+    db.user.update({ where: { id }, data: { lastLoginAt }, select: { id: true } }),
 });
 
 export type UsersRepository = ReturnType<typeof createUsersRepository>;

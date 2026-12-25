@@ -1,7 +1,7 @@
 import type { Example } from "./examples.schemas.js";
 
 // The sample has no table, so this is what Prisma would write from its model. A real module uses
-// "PrismaClient | Prisma.TransactionClient" instead, from src/generated/prisma/client.ts.
+// Prisma.TransactionClient instead, from src/generated/prisma/client.ts. The whole client fits too.
 export interface Db {
   example: {
     findUnique(query: {

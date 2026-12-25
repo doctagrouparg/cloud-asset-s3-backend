@@ -3,20 +3,13 @@ import type { AddressInfo } from "node:net";
 import { expect, inject, onTestFinished, test, vi } from "vitest";
 import { createUsersModule } from "../src/modules/users/index.js";
 import { hideSecrets } from "../src/shared/hide-secrets.js";
-import { connect, createDatabase, migrate } from "./database.js";
+import { createMigratedDatabase } from "./database.js";
 import { localEnv, start } from "./program.js";
 import { runInTerminal } from "./terminal.js";
 
 vi.setConfig({ testTimeout: 30_000 });
 
 const password = "una-buena-clave";
-
-async function createMigratedDatabase() {
-  const { ownerUrl, appUrl } = await createDatabase();
-  await migrate(ownerUrl).endsWith(0);
-  // With the user of the programs, and not with the one of the migrations.
-  return { appUrl, db: connect(appUrl) };
-}
 
 // Inside the containers there is no "script" to open a terminal with.
 const testInTerminal = test.skipIf(!inject("network"));
@@ -132,8 +125,9 @@ test("an error of Prisma with the data of a user does not take it to the log", a
 
 test("no route of the API creates a user", async () => {
   for (const [name, value] of Object.entries(localEnv())) vi.stubEnv(name, value);
-  const { createApp } = await import("../src/app.js");
-  const server = createApp().listen(0);
+  const { createApp, createRoutes } = await import("../src/app.js");
+  const { db } = await createMigratedDatabase();
+  const server = createApp(createRoutes({ db })).listen(0);
   onTestFinished(() => {
     server.close();
   });

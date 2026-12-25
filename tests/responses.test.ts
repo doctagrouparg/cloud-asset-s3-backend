@@ -175,7 +175,7 @@ test.each([
   [400, "a JSON that is not closed", () => post('{"email":')],
   [404, "a route that does not exist", () => send("/api/v1/nothing")],
   [500, "a failure", () => send("/api/v1/failure")],
-])("a %i has the security headers: %s", async (status, _, request) => {
+])("a %i has the security headers, and no copy of it is kept: %s", async (status, _, request) => {
   const response = await request();
 
   expect(response.status).toBe(status);
@@ -184,6 +184,7 @@ test.each([
     "content-security-policy": expect.stringContaining("default-src 'self'"),
     "x-frame-options": "SAMEORIGIN",
     "x-content-type-options": "nosniff",
+    "cache-control": "no-store",
   });
   expect(response.headers.has("X-Powered-By")).toBe(false);
 });

@@ -28,7 +28,16 @@ export async function createDatabase() {
   const server = connect(ownerUrl);
   await server.$executeRawUnsafe(`CREATE DATABASE ${name}`);
   onTestFinished(async () => {
-    await server.$executeRawUnsafe(`DROP DATABASE ${name} WITH (FORCE)`);
+    // It waits for the connections that are still closing. With FORCE it would cut them, and the user
+    // owner cannot cut the ones of app.
+    await server.$executeRawUnsafe(`DROP DATABASE ${name}`);
   });
   return { ownerUrl: urlOf(ownerUrl), appUrl: urlOf(appUrl) };
+}
+
+export async function createMigratedDatabase() {
+  const { ownerUrl, appUrl } = await createDatabase();
+  await migrate(ownerUrl).endsWith(0);
+  // With the user of the programs, and not with the one of the migrations.
+  return { ownerUrl, appUrl, db: connect(appUrl) };
 }

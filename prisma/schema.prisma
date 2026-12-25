@@ -23,4 +23,20 @@ model User {
   lastLoginAt  DateTime? @db.Timestamptz(3)
   createdAt    DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt    DateTime  @updatedAt @db.Timestamptz(3)
+  sessions     Session[]
+}
+
+// A browser where a person signed in. Without its row, its cookie does not work.
+model Session {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  userId     String   @db.Uuid
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // The cookie has the token, and it is nowhere else.
+  tokenHash  String   @unique
+  ip         String?
+  userAgent  String?
+  createdAt  DateTime @db.Timestamptz(3)
+  lastUsedAt DateTime @db.Timestamptz(3)
+
+  @@index([userId])
 }
