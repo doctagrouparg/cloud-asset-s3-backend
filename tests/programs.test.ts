@@ -24,10 +24,6 @@ test.each([
   await program.endsWith(0);
 });
 
-test("migrate ends on its own", async () => {
-  await start(["src/main.ts", "migrate"]).endsWith(0);
-});
-
 test.each([
   ["a program that does not exist", ["image-wroker"]],
   ["to start without a name", []],

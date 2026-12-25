@@ -1,6 +1,8 @@
 # One image for the five programs. This is the version of Node.js of package.json.
 FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS base
 WORKDIR /app
+# Without this, each command of Prisma tells its servers that it ran.
+ENV CHECKPOINT_DISABLE=1
 
 # pnpm, and the list of what it has to install.
 FROM base AS pnpm
@@ -20,6 +22,8 @@ RUN pnpm install --frozen-lockfile
 # What the programs need to run.
 FROM pnpm AS dependencies
 RUN pnpm install --frozen-lockfile --prod
+# The first command of Prisma downloads its engine. In the servers it would not have permission.
+RUN node_modules/.bin/prisma version
 
 # What is only needed to compile stays here.
 FROM dependencies AS build
@@ -32,6 +36,8 @@ ENV NODE_ENV=production
 COPY package.json ./
 COPY --from=dependencies /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
+COPY prisma.config.ts ./
+COPY prisma ./prisma
 USER node
 # The name of the program goes after it: api, image-worker, video-worker, scheduler or migrate.
 ENTRYPOINT ["node", "dist/main.js"]

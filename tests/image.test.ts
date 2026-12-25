@@ -49,8 +49,15 @@ test.each([
   expect(await docker("inspect", "--format", "{{.State.ExitCode}}", container)).toBe("0");
 });
 
-test("migrate ends well", async () => {
-  await docker("run", "--rm", image, "migrate");
+test("migrate has everything that it needs, and only misses the database", async () => {
+  const url = "postgresql://owner:not-real@localhost:5432/app";
+  // Without a network, it cannot download anything either.
+  const options = ["--rm", "--network", "none", "--env", `DATABASE_OWNER_URL=${url}`];
+
+  await expect(docker("run", ...options, image, "migrate")).rejects.toMatchObject({
+    code: 1,
+    stderr: expect.stringContaining("Can't reach database server"),
+  });
 });
 
 test("rejects a program that does not exist, and says which are the five", async () => {
@@ -69,12 +76,16 @@ test("only has what the programs need", async () => {
     "dist",
     "node_modules",
     "package.json",
+    "prisma",
+    "prisma.config.ts",
   ]);
   expect(await runInside("find", "/app", "-name", ".env*")).toBe("");
   expect(await runInside("find", "/app/dist", "-name", "*.test.*")).toBe("");
 
   const installed = (await runInside("ls", "/app/node_modules/.pnpm")).split("\n");
   for (const name of Object.keys(manifest.devDependencies)) {
+    // The dependencies of the programs also bring packages of types.
+    if (name.startsWith("@types/")) continue;
     const prefix = `${name.replace("/", "+")}@`;
     expect(installed.filter((folder) => folder.startsWith(prefix))).toEqual([]);
   }

@@ -18,7 +18,7 @@ const compose = (...args: string[]) => run("docker", "compose", ...args);
 
 const callApi = async () => (await fetch(`http://localhost:${port}/api/v1`)).text();
 const sql = (query: string) =>
-  compose("exec", "-T", "postgres", "psql", "-U", "app", "-d", "cloud_asset_s3", "-Atc", query);
+  compose("exec", "-T", "postgres", "psql", "-U", "owner", "-d", "cloud_asset_s3", "-Atc", query);
 const redis = (...args: string[]) => compose("exec", "-T", "redis", "redis-cli", ...args);
 
 // The first time, it also builds the image.
@@ -73,6 +73,10 @@ test("make up starts everything", async () => {
     "scheduler running 0",
     "video-worker running 0",
   ]);
+});
+
+test("the tests also run inside, with the database of the environment", async () => {
+  await compose("exec", "-T", "api", "pnpm", "test");
 });
 
 test("a change is there as soon as it is saved", async () => {

@@ -2,13 +2,15 @@
 
 API, workers, scheduler, migrations and delivery gate of cloud-asset-s3, the media asset management, optimization, and delivery platform for images and video.
 
-> Work in progress: the five programs start, but they do nothing yet.
+> Work in progress: the five programs start, but only `migrate` has something to do.
 
 > This repository is public. It holds no keys, addresses, domains or client names, and that includes the tests and `.env.example`.
 
 ## Requirements
 
-Docker with Compose, git and `make`. The rest is inside the containers.
+Docker with Compose 2.24 or later, git and `make`. The rest is inside the containers.
+
+On Linux, your user has to be the number 1000 (`id -u`). It is the one that the containers use to write in this folder.
 
 ## Development
 
@@ -27,37 +29,64 @@ The API answers at http://localhost:3000/api/v1. When a change is saved in `src/
 | `make down`     | Stops everything. The data is still there the next time         |
 | `make reset`    | Stops everything and deletes the data                           |
 
-- After a `git pull`, or after a change in `.env`, run `make up` again. It only starts again what changed.
-- If it says that a service is unhealthy, `make logs` with its name says why.
+- After a `git pull`, or after a change in `.env`, run `make up` again: the data stays. If `.env.example` has new variables, copy them to your `.env` first.
+- If it says that a service is unhealthy or did not complete, `make logs` with its name says why.
 - Inside the containers, each service is called by its name: `postgres`, `redis`, `api`.
 - In VS Code, the Dev Containers extension opens the code inside the container: _Reopen in Container_.
 
 The scripts run inside, in `make sh api`:
 
-| Command              | What it does                                                   |
-| -------------------- | -------------------------------------------------------------- |
-| `pnpm run lint`      | Checks format, code and the Prisma schema                      |
-| `pnpm run lint:fix`  | Fixes what can be fixed automatically                          |
-| `pnpm run typecheck` | Checks types                                                   |
-| `pnpm test`          | Runs the tests                                                 |
-| `pnpm run build`     | Compiles to `dist/`                                            |
-| `pnpm run dev`       | Starts a program and watches `src/`. `make up` already runs it |
-| `pnpm add`           | Adds a dependency                                              |
+| Command               | What it does                                                   |
+| --------------------- | -------------------------------------------------------------- |
+| `pnpm run lint`       | Checks format, code and the Prisma schema                      |
+| `pnpm run lint:fix`   | Fixes what can be fixed automatically                          |
+| `pnpm run typecheck`  | Checks types                                                   |
+| `pnpm test`           | Runs the tests                                                 |
+| `pnpm run build`      | Compiles to `dist/`                                            |
+| `pnpm run dev`        | Starts a program and watches `src/`. `make up` already runs it |
+| `pnpm run generate`   | Writes the Prisma client. What needs it already runs it        |
+| `pnpm run db:migrate` | Creates and applies the [migrations](#database)                |
+| `pnpm add`            | Adds a dependency                                              |
 
-Two tests use Docker, so they run outside the containers, after a `pnpm install`: `pnpm run test:image`, for the image, and `pnpm run test:environment`, for what `make up` starts. They need pnpm on your machine, in the version set by `packageManager` in `package.json`. The version of Node.js is the one of `devEngines`, and pnpm downloads it if it is missing.
+The tests use a real PostgreSQL, in databases of their own. Inside the containers, it is the one of `make up`. Outside, they start another one with Docker, and delete it at the end.
+
+Two of them only run outside, after a `pnpm install`: `pnpm run test:image`, for the image, and `pnpm run test:environment`, for what `make up` starts. They need pnpm on your machine, in the version set by `packageManager` in `package.json`. The version of Node.js is the one of `devEngines`, and pnpm downloads it if it is missing.
 
 Direct dependencies use exact versions, and `pnpm-lock.yaml` is always committed.
 
 ## Environment variables
 
-`src/config/env.ts` checks them when the API starts. If one is missing or is not valid, the API does not start and says which one. The rest of the code imports `env` from there: `pnpm run lint` rejects `process.env` anywhere else.
+The API and `migrate` check theirs when they start. If one is missing or is not valid, they say which one and end. The rest of the code imports `env` from `src/config/env.ts`: `pnpm run lint` rejects `process.env` anywhere else.
 
-| Variable       | What it is                                                                                                     |
-| -------------- | -------------------------------------------------------------------------------------------------------------- |
-| `APP_ENV`      | Where it runs: `local`, `develop`, `staging` or `production`                                                   |
-| `NODE_ENV`     | `production` in the three deployed environments, and the image already has it. If it is missing, `development` |
-| `PORT`         | Port where the API listens. With `make up`, the one of your machine                                            |
-| `DATABASE_URL` | PostgreSQL connection. It is a secret                                                                          |
+| Variable             | What it is                                                                                                     |
+| -------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `APP_ENV`            | Where it runs: `local`, `develop`, `staging` or `production`                                                   |
+| `NODE_ENV`           | `production` in the three deployed environments, and the image already has it. If it is missing, `development` |
+| `PORT`               | Port where the API listens. With `make up`, the one of your machine                                            |
+| `DATABASE_URL`       | PostgreSQL connection. It is a secret                                                                          |
+| `DATABASE_OWNER_URL` | The same database, with the user that can change the tables. It is a secret, and only `migrate` needs it       |
+
+## Database
+
+PostgreSQL has two users, so that neither a mistake nor an attack on the API can delete a table:
+
+| User    | Variable             | What it can do                                                  |
+| ------- | -------------------- | --------------------------------------------------------------- |
+| `app`   | `DATABASE_URL`       | Read and write. The programs connect with it                    |
+| `owner` | `DATABASE_OWNER_URL` | Also create, change and drop tables. Only the migrations use it |
+
+The first migration gives `app` its permissions on every table that comes after it. The users are not in the migrations: on your machine, `compose.yaml` creates them. In a server, both have to exist before the first deployment, with these names, and `owner` has to own the database.
+
+To change the tables, first change `prisma/schema.prisma`. Then, in `make sh api`:
+
+```bash
+pnpm run db:migrate --create-only --name add_projects
+```
+
+It writes the SQL in `prisma/migrations/`, without running it. Read it before going on: to rename a column, Prisma drops it and creates another one, and its data is lost. `pnpm run db:migrate` applies it, and `make up` applies the ones that come from others.
+
+- Once a migration ran in a server, it is never changed. The correction is another migration.
+- If one fails, `migrate` ends with an error that says which one and why, and applies no more. What it did before failing stays in the database. Undo it by hand, and then mark it, so that `migrate` tries it again: `pnpm exec prisma migrate resolve --rolled-back` with its name.
 
 ## API
 
@@ -113,18 +142,18 @@ It runs as `node`, a user without privileges that cannot change the code.
 
 ## Structure
 
-| Folder             | What goes in it                                                               |
-| ------------------ | ----------------------------------------------------------------------------- |
-| `src/entrypoints/` | One file for each program. `src/main.ts` starts them by their name            |
-| `src/config/`      | Environment variables                                                         |
-| `src/lib/`         | Database, Redis, queues and storage                                           |
-| `src/modules/`     | One folder for each module of the API                                         |
-| `src/processing/`  | Image and video processing                                                    |
-| `src/shared/`      | Errors, middlewares, format of the answers, logger and shutdown               |
-| `src/generated/`   | Prisma client. `pnpm exec prisma generate` writes it, and it is not committed |
-| `gate/`            | Delivery gate. It runs on Cloudflare, so it is not in the image               |
-| `prisma/`          | Database schema and migrations                                                |
-| `tests/`           | Tests of the program as a whole. The ones of a single file go next to it      |
+| Folder             | What goes in it                                                          |
+| ------------------ | ------------------------------------------------------------------------ |
+| `src/entrypoints/` | One file for each program. `src/main.ts` starts them by their name       |
+| `src/config/`      | Environment variables                                                    |
+| `src/lib/`         | Database, Redis, queues and storage                                      |
+| `src/modules/`     | One folder for each module of the API                                    |
+| `src/processing/`  | Image and video processing                                               |
+| `src/shared/`      | Errors, middlewares, format of the answers, logger and shutdown          |
+| `src/generated/`   | Prisma client. `pnpm run generate` writes it, and it is not committed    |
+| `gate/`            | Delivery gate. It runs on Cloudflare, so it is not in the image          |
+| `prisma/`          | Database schema and migrations                                           |
+| `tests/`           | Tests of the program as a whole. The ones of a single file go next to it |
 
 ## Branches
 

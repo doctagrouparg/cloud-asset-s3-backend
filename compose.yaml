@@ -5,7 +5,10 @@ x-program: &program
   image: cloud-asset-s3-backend:development
   # Only "migrate" builds it, and it is not in any registry.
   pull_policy: never
-  env_file: .env
+  env_file:
+    - path: .env
+      # The tests start PostgreSQL from this file, and in GitHub there is no .env.
+      required: false
   volumes:
     - .:/app
     # The node_modules of this machine are for its operating system, so the containers have their
@@ -45,13 +48,13 @@ services:
     <<: *program
     command: pnpm run dev scheduler
 
-  # It runs once and ends. The other programs start after it.
+  # It runs once and ends. The other programs start after it: they need the client of Prisma.
   migrate:
     <<: *program
     build:
       context: .
       target: development
-    command: pnpm exec tsx src/main.ts migrate
+    command: sh -c "pnpm run generate && pnpm exec tsx src/main.ts migrate"
     depends_on:
       postgres:
         condition: service_healthy
@@ -59,10 +62,11 @@ services:
   postgres:
     image: postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
     environment:
-      # The same ones as in DATABASE_URL.
-      POSTGRES_USER: app
       POSTGRES_PASSWORD: local
-      POSTGRES_DB: cloud_asset_s3
+    configs:
+      # It only runs when the volume is empty.
+      - source: users
+        target: /docker-entrypoint-initdb.d/users.sql
     volumes:
       - postgres:/var/lib/postgresql
     healthcheck:
@@ -81,6 +85,15 @@ services:
       interval: 5s
       start_period: 10s
       start_interval: 1s
+
+configs:
+  # The two users of the servers, with the names and passwords of .env.example.
+  users:
+    content: |
+      -- "prisma migrate dev" tries each migration in a new database, so here it can create them.
+      CREATE ROLE owner LOGIN PASSWORD 'local' CREATEDB;
+      CREATE ROLE app LOGIN PASSWORD 'local';
+      CREATE DATABASE cloud_asset_s3 OWNER owner;
 
 volumes:
   node_modules:
