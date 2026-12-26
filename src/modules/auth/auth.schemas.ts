@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { ZodOpenApiPathsObject } from "zod-openapi";
 import { describeRoute } from "../../shared/contract.js";
 import { permissionSchema } from "../../shared/permissions.js";
-import { emailSchema, userSchema } from "../users/index.js";
+import { emailSchema, passwordSchema, userSchema } from "../users/index.js";
 
 export const credentialsSchema = z.object({
   email: emailSchema,
@@ -11,6 +11,15 @@ export const credentialsSchema = z.object({
 });
 
 export type Credentials = z.infer<typeof credentialsSchema>;
+
+export const passwordChangeSchema = z
+  .object({ currentPassword: z.string(), newPassword: passwordSchema })
+  .refine((it) => it.currentPassword !== it.newPassword, {
+    path: ["newPassword"],
+    error: "La contraseña nueva tiene que ser distinta de la actual",
+  });
+
+export type PasswordChange = z.infer<typeof passwordChangeSchema>;
 
 // Who is signed in, what they can do, and what their changes have to bring.
 export const sessionSchema = z.object({
@@ -41,5 +50,15 @@ export const authPaths = {
   },
   "/auth/logout": {
     post: describeRoute({ summary: "Signs out", access: "session", change: true, data: z.null() }),
+  },
+  "/auth/password": {
+    post: describeRoute({
+      summary: "Changes the own password, and closes every session of that person",
+      access: "session",
+      change: true,
+      body: passwordChangeSchema,
+      data: z.null(),
+      errors: ["RATE_LIMITED"],
+    }),
   },
 } satisfies ZodOpenApiPathsObject;

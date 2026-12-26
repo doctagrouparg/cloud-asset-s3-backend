@@ -14,7 +14,13 @@ export interface Actor {
 export const system: Actor = { type: "SYSTEM", name: program };
 
 // What can be recorded: each module adds its own. The first part says what resourceId is.
-export type Action = "user.created" | "user.logged_in" | "user.login_failed" | "user.logged_out";
+export type Action =
+  | "user.created"
+  | "user.logged_in"
+  | "user.login_failed"
+  | "user.logged_out"
+  | "user.password_changed"
+  | "user.password_change_failed";
 
 type Value = string | number | boolean | null | Value[];
 

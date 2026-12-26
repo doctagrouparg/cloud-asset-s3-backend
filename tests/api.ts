@@ -9,6 +9,7 @@ import { createAuthModule } from "../src/modules/auth/index.js";
 import { hashPassword } from "../src/modules/users/passwords.js";
 import type { Role } from "../src/modules/users/roles.js";
 import type { Allow } from "../src/shared/access.js";
+import type { ErrorDetail } from "../src/shared/errors/app-error.js";
 import { logger } from "../src/shared/logger.js";
 import { createMigratedDatabase } from "./database.js";
 import { localEnv } from "./program.js";
@@ -72,7 +73,7 @@ export const createUser = (db: Db, user: { email: string; name: string; role: Ro
 type Headers = Record<string, string | undefined>;
 interface Answer {
   data?: { user?: object; permissions?: string[]; csrfToken?: string } | null;
-  error?: { code: string; message: string; requestId: string };
+  error?: { code: string; message: string; requestId: string; details?: ErrorDetail[] };
 }
 
 // Sends requests as the dashboard would in a browser. It keeps the cookie and the CSRF token, and
@@ -100,6 +101,8 @@ export const openBrowser = (url: string, cookie?: string, csrfToken?: string) =>
       send("POST", "/auth/login", credentials, headers),
     getSession: (headers: Headers = {}) => send("GET", "/auth/session", undefined, headers),
     logOut: (headers: Headers = {}) => send("POST", "/auth/logout", undefined, headers),
+    changePassword: (body: object, headers: Headers = {}) =>
+      send("POST", "/auth/password", body, headers),
     copy: () => openBrowser(url, cookie, csrfToken),
     token: () => cookie?.replace(`${cookieName}=`, ""),
     csrfToken: () => csrfToken,
