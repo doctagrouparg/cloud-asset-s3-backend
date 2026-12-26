@@ -7,6 +7,8 @@ capabilities {
 
 enum Role {
   SUPER_ADMIN
+  ADMIN
+  VIEWER
 }
 
 // A person who enters the dashboard. The applications enter with an API key.

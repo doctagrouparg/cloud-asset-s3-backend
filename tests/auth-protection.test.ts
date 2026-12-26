@@ -166,8 +166,11 @@ test("if Redis is stuck nobody waits for it, and nothing is counted when it is f
   await createUser(db);
 
   proxy.getStuck();
+  const start = performance.now();
   const answers = await Promise.all(Array.from({ length: 5 }, () => openBrowser(url).logIn()));
   expect(answers.map(({ status }) => status)).toEqual([500, 500, 500, 500, 500]);
+  // The two seconds of one command. Forgetting the attempt is another one, and nobody waits for it.
+  expect(performance.now() - start).toBeLessThan(3_500);
 
   proxy.getFree();
   expect(await openBrowser(url).logIn()).toMatchObject({ status: 200 });
@@ -245,8 +248,10 @@ test("another site cannot use a form, neither to change something nor to sign so
   for (const type of ["application/x-www-form-urlencoded", "multipart/form-data", "text/plain"]) {
     const form = { ...headers, "Content-Type": type };
     const credentials = JSON.stringify({ email: ana.email, password });
-    expect(await browser.send("POST", "/logout", "a=b", form)).toMatchObject({ status: 403 });
-    expect(await browser.send("POST", "/login", credentials, form)).toMatchObject({ status: 403 });
+    expect(await browser.send("POST", "/auth/logout", "a=b", form)).toMatchObject({ status: 403 });
+    expect(await browser.send("POST", "/auth/login", credentials, form)).toMatchObject({
+      status: 403,
+    });
   }
   expect(await openBrowser(url).logIn(undefined, headers)).toMatchObject({ status: 403 });
 

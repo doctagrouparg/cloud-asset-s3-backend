@@ -1,10 +1,10 @@
 import { readFile } from "node:fs/promises";
 import { Validator } from "@seriousme/openapi-schema-validator";
-import { type Express, Router } from "express";
 import { expect, test, vi } from "vitest";
 import type { z } from "zod";
 import type { ZodOpenApiOperationObject, ZodOpenApiPathsObject } from "zod-openapi";
 import { contractFile, createContract, paths, toText } from "../scripts/openapi.js";
+import { routesOf } from "../src/shared/access.js";
 import {
   adminUrl,
   ana,
@@ -26,35 +26,6 @@ const operations = Object.entries<ZodOpenApiPathsObject[string]>(paths).flatMap(
   })),
 );
 
-const isRouter = (it: unknown): it is Router => typeof it === "function" && "stack" in it;
-
-// Every route of the API. Express forgets the address of a router inside another, so this writes
-// them down while it is built.
-function routesOf(create: () => Express) {
-  const use = vi.spyOn(Router.prototype, "use");
-  const app = create();
-  const mounts = use.mock.calls.map((args, index) => {
-    const [path, ...handlers] = typeof args[0] === "string" ? args : ["", ...args];
-    return { parent: use.mock.contexts[index], path, routers: handlers.flat().filter(isRouter) };
-  });
-  use.mockRestore();
-
-  const list = (router: Router, address: string): string[] => [
-    ...router.stack.flatMap(({ route }) =>
-      route
-        ? route.stack.map(({ method }) => `${method?.toUpperCase()} ${address}${route.path}`)
-        : [],
-    ),
-    ...mounts
-      .filter(({ parent }) => parent === router)
-      .flatMap(({ path, routers }) => routers.flatMap((it) => list(it, address + path))),
-  ];
-  const routes = list(app.router, "").map((route) =>
-    route.replace(/:(\w+)/g, "{$1}").replace(/\/$/, ""),
-  );
-  return [...new Set(routes)].sort();
-}
-
 test("openapi.json is the one that the code generates", async () => {
   const file = await readFile(contractFile, "utf8");
 
@@ -69,24 +40,28 @@ test("the contract is valid", async () => {
 const createUnusedRoutes = () =>
   createRoutes({ db: {} as never, redis: {} as never, ...createSettings() });
 
-test("the contract has every route of the API, and no other", () => {
-  const routes = routesOf(() => createApp(createUnusedRoutes()));
+const sort = (routes: { method: string; path: string }[]) =>
+  routes.toSorted((one, other) => (one.path + one.method).localeCompare(other.path + other.method));
 
-  const described = operations.map(({ method, path }) => `${method} /api/v1${path}`);
-  // Only Docker uses these two.
-  const expected = ["GET /health", "GET /ready", ...described].sort();
-  expect(routes, "Describe the route in the schemas of its module").toEqual(expected);
-});
+// What "security" says, with the words of the routes.
+const accessIn = ({ security = [] }: ZodOpenApiOperationObject) => {
+  if (security.length === 0) return "public";
+  return security.flatMap(({ session = [] }) => session).join() || "session";
+};
 
-test("finds a route wherever it is", () => {
-  const routes = routesOf(() => {
-    const inside = Router().get("/", vi.fn()).patch("/:id/parts/:part", vi.fn(), vi.fn());
-    const middle = Router().use(vi.fn(), Router().use("/inside", inside));
-    return createApp(createUnusedRoutes().use("/middle", middle));
-  });
+test("the contract has every route of the API, and no other, with who can use it", () => {
+  const app = createApp(createUnusedRoutes());
 
-  expect(routes).toContain("GET /api/v1/middle/inside");
-  expect(routes).toContain("PATCH /api/v1/middle/inside/{id}/parts/{part}");
+  const described = operations.map(({ method, path, ...operation }) => ({
+    method,
+    path: `/api/v1${path}`,
+    access: accessIn(operation),
+  }));
+  const routes = routesOf(app.router)
+    // Only Docker uses these two.
+    .filter(({ path }) => !["/health", "/ready"].includes(path))
+    .map((route) => ({ ...route, path: route.path.replace(/:(\w+)/g, "{$1}").replace(/\/$/, "") }));
+  expect(sort(routes), "Describe the route in the schemas of its module").toEqual(sort(described));
 });
 
 // Starts the API and signs in. Then it sends requests, and checks that the contract has each answer,

@@ -3,6 +3,7 @@ import helmet from "helmet";
 import { z } from "zod";
 import { isReady } from "./lib/ready.js";
 import { type AuthNeeds, createAuthModule } from "./modules/auth/index.js";
+import { allowAnybody, checkAccess } from "./shared/access.js";
 import { NotFoundError } from "./shared/errors/app-error.js";
 import { errorHandler } from "./shared/errors/error-handler.js";
 import { jsonBody } from "./shared/middlewares/json-body.js";
@@ -40,10 +41,10 @@ export const createApp = (routes: Router) => {
     next();
   });
   // Docker asks every few seconds, so these two go before the log.
-  app.get("/health", (_request, response) => {
+  app.get("/health", allowAnybody, (_request, response) => {
     response.sendStatus(200);
   });
-  app.get("/ready", async (_request, response) => {
+  app.get("/ready", allowAnybody, async (_request, response) => {
     response.sendStatus((await isReady()) ? 200 : 503);
   });
   app.use(requestLog);
@@ -53,6 +54,7 @@ export const createApp = (routes: Router) => {
     throw new NotFoundError("Ruta no encontrada");
   });
   app.use(errorHandler);
+  checkAccess(app.router);
 
   return app;
 };
