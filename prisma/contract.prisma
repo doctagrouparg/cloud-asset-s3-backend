@@ -56,6 +56,28 @@ model UserMfa {
   lastTimeStep       Int?
 }
 
+// An application that uses the platform. Adding one does not change the code: what it can do is here.
+model Project {
+  id                   Uuid                @id @onCreate(uuid(7))
+  name                 String
+  // The addresses of the files have the ID and not this, so it can change.
+  slug                 String              @unique
+  enabled              Boolean             @default(true)
+  // The limits of each file. If the ones of the platform are lower, those are the ones that count.
+  imageMaxBytes        BigInt(as: number)
+  videoMaxBytes        BigInt(as: number)
+  videoMaxSeconds      Int
+  // Nobody checks the quotas yet.
+  quotaStorageBytes    BigInt(as: number)
+  quotaAssets          Int
+  // Of each month.
+  quotaVideoMinutes    Int
+  browserUploadEnabled Boolean             @default(false)
+  createdAt            DateTime            @default(now())
+  // Every change sets a new one. Whoever changes a project says which one they saw.
+  updatedAt            temporal.UpdatedAt
+}
+
 enum ActorType {
   USER
   API_KEY

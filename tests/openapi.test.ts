@@ -77,8 +77,8 @@ async function openClient() {
   const { db, url, wait, codeOf } = await startApi();
   const { id } = await createUser(db, { ...ana, role: "SUPER_ADMIN" });
 
-  const send = async (method: string, path: string, { body, headers }: Request = {}) => {
-    const address = `${url}/api/v1${path.replaceAll(/{\w+}/g, crypto.randomUUID())}`;
+  const send = async (method: string, path: string, { id, body, headers }: Request = {}) => {
+    const address = `${url}/api/v1${path.replaceAll(/{\w+}/g, id ?? crypto.randomUUID())}`;
     const response = await fetch(address, {
       method,
       headers: { "Content-Type": "application/json", Origin: adminUrl, ...headers },
@@ -88,7 +88,7 @@ async function openClient() {
     const answers = operation?.responses as Record<number, Answer>;
     const schema = answers[response.status]?.content["application/json"].schema;
     const answer = (await response.json()) as {
-      data?: { csrfToken?: string; secret?: string };
+      data?: Partial<Record<string, string>>;
       error?: { code: string };
     };
     expect(schema?.parse(answer), `${method} ${path} ${response.status}`).toEqual(answer);
@@ -105,6 +105,8 @@ async function openClient() {
 }
 
 interface Request {
+  // Without it, one that does not exist.
+  id?: string | undefined;
   body?: object;
   headers?: Record<string, string>;
 }
@@ -126,6 +128,18 @@ test("the API answers what the contract says", async () => {
   const confirm = () => send("POST", "/auth/mfa/confirm", { headers, body: { code } });
   expect([(await confirm()).status, (await confirm()).status]).toEqual([200, 409]);
   expect((await list()).status).toBe(200);
+
+  const project = { name: "Tienda Norte", slug: "tienda-norte" };
+  const create = () => send("POST", "/projects", { headers, body: project });
+  const { status: created, data: { id, updatedAt } = {} } = await create();
+  expect([created, (await create()).code]).toEqual([201, "CONFLICT"]);
+  const body = { updatedAt, name: "Norte" };
+  const change = () => send("PATCH", "/projects/{id}", { id, headers, body });
+  expect([(await change()).status, (await change()).code]).toEqual([200, "EDIT_CONFLICT"]);
+  expect((await send("GET", "/projects", { headers })).status).toBe(200);
+  expect((await send("GET", "/projects/{id}", { id, headers })).status).toBe(200);
+  expect((await send("GET", "/projects/{id}", { headers })).status).toBe(404);
+
   expect((await send("POST", "/auth/logout", { headers })).status).toBe(200);
 
   const started = await logIn({ email: ana.email, password });

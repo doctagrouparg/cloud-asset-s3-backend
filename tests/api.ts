@@ -5,6 +5,7 @@ import type { Router } from "express";
 import { Redis } from "ioredis";
 import { generateSync } from "otplib";
 import { expect, inject, onTestFinished, vi } from "vitest";
+import { platformLimitsSchema } from "../src/config/platform-limits.js";
 import type { Db } from "../src/lib/create-client.js";
 import { createAuthModule } from "../src/modules/auth/index.js";
 import { hashPassword } from "../src/modules/users/passwords.js";
@@ -29,6 +30,8 @@ export const createSettings = () => ({
   appEnv: "local",
   sessionSecret: randomUUID(),
   encryptionKey: randomBytes(32),
+  // The ones that the programs have if nobody sets others.
+  platformLimits: platformLimitsSchema.parse({}),
 });
 
 interface Options {

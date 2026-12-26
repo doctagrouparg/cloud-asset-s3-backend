@@ -4,6 +4,7 @@ import { z } from "zod";
 import { isReady } from "./lib/ready.js";
 import { createAuditModule } from "./modules/audit/index.js";
 import { type AuthNeeds, createAuthModule } from "./modules/auth/index.js";
+import { createProjectsModule, type ProjectsNeeds } from "./modules/projects/index.js";
 import { allowAnybody, checkAccess } from "./shared/access.js";
 import { NotFoundError } from "./shared/errors/app-error.js";
 import { errorHandler } from "./shared/errors/error-handler.js";
@@ -12,12 +13,13 @@ import { requestId } from "./shared/middlewares/request-id.js";
 import { requestLog } from "./shared/middlewares/request-log.js";
 
 // The routes of all the modules.
-export const createRoutes = (needs: AuthNeeds) => {
+export const createRoutes = (needs: AuthNeeds & ProjectsNeeds) => {
   const routes = Router();
   const auth = createAuthModule(needs);
 
   routes.use("/auth", auth.router);
   routes.use("/users", auth.userAuthRouter);
+  routes.use("/projects", createProjectsModule(needs).createRouter(auth.allow));
   routes.use("/audit-logs", createAuditModule(needs).createRouter(auth.allow));
 
   return routes;

@@ -2,7 +2,7 @@
 
 API, workers, scheduler, migrations and delivery gate of cloud-asset-s3, the media asset management, optimization, and delivery platform for images and video.
 
-> Work in progress: a person can [sign in](#sessions), and nothing else yet. The dashboard has no page for it, and the workers and the scheduler start, but have nothing to do.
+> Work in progress: a person can [sign in](#sessions) and manage the [projects](#projects), and nothing else yet. The dashboard has no page for it, and the workers and the scheduler start, but have nothing to do.
 
 > This repository is public. It holds no keys, addresses, domains or client names, and that includes the tests and `.env.example`.
 
@@ -88,6 +88,9 @@ The programs check theirs when they start. If one is missing or is not valid, th
 | `ADMIN_URL`          | Address of the dashboard. Only the API needs it, for the [sessions](#sessions), and `make up` sets it          |
 | `SESSION_SECRET`     | What the CSRF token of the sessions is made with. It is a secret, and only the API needs it                    |
 | `ENCRYPTION_KEY`     | What the secrets of the [second factor](#second-factor) are encrypted with. It is a secret, only for the API   |
+| `IMAGE_MAX_BYTES`    | The most that an image can have in any [project](#projects). If it is missing, 25 MB. Only the API needs it    |
+| `VIDEO_MAX_BYTES`    | The same, for a video. If it is missing, 200 MB                                                                |
+| `VIDEO_MAX_SECONDS`  | How long a video can be. If it is missing, 5 minutes                                                           |
 | `APP_VERSION`        | Version that the [logs](#logs) show. Nobody sets it here: the image has it since it is [built](#image)         |
 
 ## Database
@@ -268,6 +271,15 @@ router.post("/", allow("projects:write"), controller.create);
 - The role is read in each request, so another one counts from the next.
 - `src/shared/permissions.ts` has all the permissions, and `src/modules/users/roles.ts` the ones of each role. The dashboard does not have its own list: it gets the ones of the person when signing in.
 
+## Projects
+
+Each application that uses the platform is a project. Adding one does not need code or a deployment: `POST /api/v1/projects` with its name and its slug is enough. It starts enabled, with a quota of 10 GB, 10,000 files and 60 minutes of video a month, and without uploads from the browser. For now nobody checks the quotas, and no route changes them.
+
+- The slug has lowercase letters, numbers and hyphens, and no other project can have it. The addresses of the files have the ID, so changing the slug breaks none of them.
+- Each project has its own limits for a file: the bytes of an image, and the bytes and the seconds of a video. They cannot be higher than the ones of the platform, which are [variables](#environment-variables). If the platform lowers its own, those also count for the projects that had higher ones.
+- If the platform raises its own, the projects that are already there keep theirs, until somebody changes them.
+- The MB and the GB are the ones of 1024: 25 MB are 26,214,400 bytes.
+
 ## Audit log
 
 The `AuditLog` table says who did what, when, from which IP address, in which project and in which request. The `audit` module adds each record in the same transaction as the change, so both are saved or none is. `src/modules/users/` shows how, with `inTransaction`:
@@ -354,6 +366,17 @@ Every route starts with `/api/v1`, and every answer has one of these two shapes:
 | To reject a request           | `throw` one of the errors of `src/shared/errors/app-error.ts`                                            |
 
 Any other error gets a `500` that does not say what happened: the log does. To check something that the client did not send, like the answer of another service, use `safeParse()`. With `parse()`, the client would get a `400` for a mistake that is not its own.
+
+### Changes
+
+Two people can have the same thing open, and the second one that saves cannot delete what the first one did. That is why a `PATCH` also brings `updatedAt`, as it came when it was read. If somebody changed it since then, nothing changes and the answer is a `409` with the code `EDIT_CONFLICT`. It is not the same as `CONFLICT`, which says that a value is already taken, like the slug of a project.
+
+`src/modules/projects/` shows how to make one:
+
+1. In the table, `updatedAt` is a `temporal.UpdatedAt`.
+2. The schema of the body is a `z.strictObject()`, so that a field that cannot be changed there gets a `400`, and not a `200` that did nothing.
+3. The repository changes the row only if it still has that `updatedAt`, in the same query: looking at it before is not enough.
+4. The service gives it a later one, even if the clock did not move, and does not record a change that changes nothing.
 
 ### Lists
 
