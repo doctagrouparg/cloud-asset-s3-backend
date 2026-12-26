@@ -21,6 +21,22 @@ export const passwordChangeSchema = z
 
 export type PasswordChange = z.infer<typeof passwordChangeSchema>;
 
+export const mfaSetupSchema = z.object({
+  secret: z.string().meta({ description: "To write it by hand in the application of the codes" }),
+  uri: z.string().meta({ description: "The same, for the QR code" }),
+});
+
+export const mfaConfirmationSchema = z.object({
+  code: z.string().regex(/^\d{6}$/, "El código tiene 6 números"),
+});
+
+export const recoveryCodesSchema = z.object({
+  recoveryCodes: z.array(z.string()).meta({
+    description:
+      "To sign in without the application. Each one works once, and no other answer has them",
+  }),
+});
+
 // Who is signed in, what they can do, and what their changes have to bring.
 export const sessionSchema = z.object({
   user: userSchema,
@@ -59,6 +75,25 @@ export const authPaths = {
       body: passwordChangeSchema,
       data: z.null(),
       errors: ["RATE_LIMITED"],
+    }),
+  },
+  "/auth/mfa/setup": {
+    post: describeRoute({
+      summary: "Starts to turn on the own second factor. It is not on until it is confirmed",
+      access: "session",
+      change: true,
+      data: mfaSetupSchema,
+      errors: ["CONFLICT"],
+    }),
+  },
+  "/auth/mfa/confirm": {
+    post: describeRoute({
+      summary: "Turns on the own second factor, with a first code",
+      access: "session",
+      change: true,
+      body: mfaConfirmationSchema,
+      data: recoveryCodesSchema,
+      errors: ["CONFLICT"],
     }),
   },
 } satisfies ZodOpenApiPathsObject;

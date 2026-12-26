@@ -10,6 +10,7 @@ const validEnv = {
   TEMP_DIR: "/var/tmp",
   ADMIN_URL: "http://admin.localhost",
   SESSION_SECRET: "local".repeat(8),
+  ENCRYPTION_KEY: "0".repeat(64),
 };
 
 const startApi = (env: Record<string, string>, ...nodeOptions: string[]) =>
@@ -75,15 +76,17 @@ test("rejects a TEMP_DIR that depends on the folder where the program starts", a
   expect(output).toContain("TEMP_DIR");
 });
 
-test("rejects a SESSION_SECRET that is too short, and an ADMIN_URL that is not an address", async () => {
+test("rejects the secrets that are too short, and an ADMIN_URL that is not an address", async () => {
   const output = await failToStart({
     ...validEnv,
     ADMIN_URL: "admin.localhost",
     SESSION_SECRET: password,
+    ENCRYPTION_KEY: "0".repeat(32),
   });
 
   expect(output).toContain("ADMIN_URL");
   expect(output).toContain("SESSION_SECRET");
+  expect(output).toContain("ENCRYPTION_KEY");
   expect(output).not.toContain(password);
 });
 

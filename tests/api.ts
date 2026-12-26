@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
 import type { Router } from "express";
@@ -23,17 +23,27 @@ export { createApp, createRoutes };
 logger.level = "silent";
 
 export const adminUrl = "http://admin.localhost";
-export const createSettings = () => ({ adminUrl, sessionSecret: randomUUID() });
+export const createSettings = () => ({
+  adminUrl,
+  appEnv: "local",
+  sessionSecret: randomUUID(),
+  encryptionKey: randomBytes(32),
+});
 
 interface Options {
   redisUrl?: string;
+  appEnv?: string | undefined;
   // Adds the routes of the test to the real ones.
   addRoutes?: (routes: Router, allow: Allow) => void;
 }
 
 // The real API, with its own database, its own part of Redis and a clock that only moves when the
 // test says so.
-export async function startApi({ redisUrl = inject("redisUrl"), addRoutes }: Options = {}) {
+export async function startApi({
+  redisUrl = inject("redisUrl"),
+  appEnv = "local",
+  addRoutes,
+}: Options = {}) {
   const { db, ownerUrl } = await createMigratedDatabase();
   const keyPrefix = `test-${randomUUID()}:`;
   // With the time limit of src/lib/redis.ts.
@@ -45,7 +55,7 @@ export async function startApi({ redisUrl = inject("redisUrl"), addRoutes }: Opt
 
   let time = Date.parse("2026-12-25T12:00:00Z");
   const now = () => new Date(time);
-  const needs = { db, redis, now, ...createSettings() };
+  const needs = { db, redis, now, ...createSettings(), appEnv };
   const routes = createRoutes(needs);
   addRoutes?.(routes, createAuthModule(needs).allow);
   const server = createApp(routes).listen(0);
@@ -72,7 +82,14 @@ export const createUser = (db: Db, user: { email: string; name: string; role: Ro
 
 type Headers = Record<string, string | undefined>;
 interface Answer {
-  data?: { user?: object; permissions?: string[]; csrfToken?: string } | null;
+  data?: {
+    user?: object;
+    permissions?: string[];
+    csrfToken?: string;
+    secret?: string;
+    uri?: string;
+    recoveryCodes?: string[];
+  } | null;
   error?: { code: string; message: string; requestId: string; details?: ErrorDetail[] };
 }
 
@@ -103,6 +120,8 @@ export const openBrowser = (url: string, cookie?: string, csrfToken?: string) =>
     logOut: (headers: Headers = {}) => send("POST", "/auth/logout", undefined, headers),
     changePassword: (body: object, headers: Headers = {}) =>
       send("POST", "/auth/password", body, headers),
+    setUpMfa: () => send("POST", "/auth/mfa/setup"),
+    confirmMfa: (code: string) => send("POST", "/auth/mfa/confirm", { code }),
     copy: () => openBrowser(url, cookie, csrfToken),
     token: () => cookie?.replace(`${cookieName}=`, ""),
     csrfToken: () => csrfToken,

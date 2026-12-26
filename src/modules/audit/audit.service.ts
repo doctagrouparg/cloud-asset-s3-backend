@@ -21,6 +21,7 @@ export type Action =
   | "user.logged_in"
   | "user.login_failed"
   | "user.logged_out"
+  | "user.mfa_enabled"
   | "user.password_changed"
   | "user.password_change_failed";
 
