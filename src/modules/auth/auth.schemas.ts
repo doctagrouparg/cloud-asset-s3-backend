@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { ZodOpenApiPathsObject } from "zod-openapi";
 import { describeRoute } from "../../shared/contract.js";
+import { pageMetaSchema, pageQuery } from "../../shared/pages.js";
 import { permissionSchema } from "../../shared/permissions.js";
 import { emailSchema, passwordSchema, userSchema } from "../users/index.js";
 
@@ -46,6 +47,29 @@ export const sessionSchema = z.object({
 
 export type SessionData = z.infer<typeof sessionSchema>;
 
+export const idParamsSchema = z.object({ id: z.uuid() });
+export const sessionsQuerySchema = z.object(pageQuery);
+
+// To recognize each one, and close the ones that are not known. It never has the token or its hash.
+export const openSessionSchema = z
+  .object({
+    id: z.uuid(),
+    ip: z.string().nullable().meta({ description: "The one that it was opened from" }),
+    userAgent: z.string().nullable().meta({ description: "As the browser wrote it" }),
+    createdAt: z.iso.datetime(),
+    lastUsedAt: z.iso.datetime().meta({ description: "It can be a minute late" }),
+    current: z.boolean().meta({ description: "If it is the one that asks for the list" }),
+  })
+  .meta({ id: "OpenSession" });
+
+export type OpenSession = z.infer<typeof openSessionSchema>;
+
+const sessionsList = {
+  query: sessionsQuerySchema,
+  data: z.array(openSessionSchema),
+  meta: pageMetaSchema,
+};
+
 // What the contract says of each route.
 export const authPaths = {
   "/auth/login": {
@@ -75,6 +99,40 @@ export const authPaths = {
       body: passwordChangeSchema,
       data: z.null(),
       errors: ["RATE_LIMITED"],
+    }),
+  },
+  "/auth/sessions": {
+    get: describeRoute({
+      summary: "Lists the own open sessions, from the newest to the oldest",
+      access: "session",
+      ...sessionsList,
+    }),
+  },
+  "/auth/sessions/{id}": {
+    delete: describeRoute({
+      summary: "Closes one of the own sessions. If it is the one in use, it signs out",
+      access: "session",
+      change: true,
+      params: idParamsSchema,
+      data: z.null(),
+      errors: ["NOT_FOUND"],
+    }),
+  },
+  "/users/{id}/sessions": {
+    get: describeRoute({
+      summary: "Lists the open sessions of a user, from the newest to the oldest",
+      access: "users:read",
+      params: idParamsSchema,
+      ...sessionsList,
+      errors: ["NOT_FOUND"],
+    }),
+    delete: describeRoute({
+      summary: "Closes every session of a user",
+      access: "users:write",
+      change: true,
+      params: idParamsSchema,
+      data: z.null(),
+      errors: ["NOT_FOUND"],
     }),
   },
   "/auth/mfa/setup": {

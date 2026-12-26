@@ -18,6 +18,18 @@ export const createAuthRouter = ({ allow, controller, requireOrigin }: Needs) =>
   router.post("/password", allow("session"), controller.changePassword);
   router.post("/mfa/setup", allow("session"), controller.setUpMfa);
   router.post("/mfa/confirm", allow("session"), controller.confirmMfa);
+  router.get("/sessions", allow("session"), controller.listOwnSessions);
+  router.delete("/sessions/:id", allow("session"), controller.closeOwnSession);
+
+  return router;
+};
+
+// They start with /users, but the sessions are of this module.
+export const createUserSessionsRouter = ({ allow, controller }: Omit<Needs, "requireOrigin">) => {
+  const router = Router();
+
+  router.get("/:id/sessions", allow("users:read"), controller.listSessionsOf);
+  router.delete("/:id/sessions", allow("users:write"), controller.closeSessionsOf);
 
   return router;
 };

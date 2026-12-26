@@ -97,7 +97,7 @@ interface Answer {
 // sends them back. A header that is undefined is not sent.
 export const openBrowser = (url: string, cookie?: string, csrfToken?: string) => {
   const send = async (method: string, path: string, body?: unknown, headers: Headers = {}) => {
-    const ofChanges = method === "POST" && { Origin: adminUrl, "X-CSRF-Token": csrfToken };
+    const ofChanges = method !== "GET" && { Origin: adminUrl, "X-CSRF-Token": csrfToken };
     const all = { "Content-Type": "application/json", cookie, ...ofChanges, ...headers };
     const response = await fetch(`${url}/api/v1${path}`, {
       method,
