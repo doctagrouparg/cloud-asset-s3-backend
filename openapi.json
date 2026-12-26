@@ -385,6 +385,160 @@
           }
         }
       }
+    },
+    "/audit-logs": {
+      "get": {
+        "summary": "Lists who did what, from the newest to the oldest",
+        "security": [
+          {
+            "session": [
+              "audit:read"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "projectId",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "query",
+            "name": "actorId",
+            "schema": {
+              "description": "The ID of the user, or of the API key",
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The ID of the user, or of the API key"
+          },
+          {
+            "in": "query",
+            "name": "action",
+            "schema": {
+              "description": "Like \"user.created\"",
+              "type": "string",
+              "pattern": "^[\\w.-]+$"
+            },
+            "description": "Like \"user.created\""
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "description": "From that moment on",
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "From that moment on"
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "description": "Before that moment",
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "Before that moment"
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "The nextCursor of the previous page",
+              "type": "string"
+            },
+            "description": "The nextCursor of the previous page"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/AuditRecord"
+                      }
+                    },
+                    "meta": {
+                      "type": "object",
+                      "properties": {
+                        "nextCursor": {
+                          "description": "The last page does not have it",
+                          "type": "string"
+                        }
+                      }
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "meta"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHORIZED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -497,6 +651,119 @@
         },
         "required": [
           "error"
+        ]
+      },
+      "AuditRecord": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "actor": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "USER",
+                  "API_KEY",
+                  "SYSTEM"
+                ]
+              },
+              "id": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Null if it was the system, or somebody who is not registered"
+              },
+              "name": {
+                "description": "As it was then: the email of the user, or the name of the key",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "ip": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "id",
+              "name",
+              "ip"
+            ]
+          },
+          "action": {
+            "type": "string",
+            "description": "Its first part says what resourceId is"
+          },
+          "resourceId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "projectId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null if it is not about a project"
+          },
+          "changes": {
+            "anyOf": [
+              {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "from": {},
+                    "to": {}
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of each field that changed, what it had and what it has"
+          },
+          "requestId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "createdAt",
+          "actor",
+          "action",
+          "resourceId",
+          "projectId",
+          "changes",
+          "requestId"
         ]
       }
     },

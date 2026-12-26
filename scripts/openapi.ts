@@ -1,9 +1,10 @@
 import { writeFile } from "node:fs/promises";
 import { createDocument, type ZodOpenApiPathsObject } from "zod-openapi";
+import { auditPaths } from "../src/modules/audit/index.js";
 import { authPaths, csrfHeader, sessionCookieName } from "../src/modules/auth/index.js";
 
 // The ones of each module. /health and /ready are not here: only Docker uses them.
-export const paths = { ...authPaths } satisfies ZodOpenApiPathsObject;
+export const paths = { ...authPaths, ...auditPaths } satisfies ZodOpenApiPathsObject;
 
 const limits = [
   "minLength",

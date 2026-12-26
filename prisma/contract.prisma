@@ -63,4 +63,9 @@ model AuditLog {
   changes    Jsonb?
   requestId  String
   createdAt  DateTime  @default(now())
+
+  // For the list, from the newest to the oldest. The one of an action would hardly be faster.
+  @@index([createdAt, id])
+  @@index([projectId, createdAt, id])
+  @@index([actorId, createdAt, id])
 }

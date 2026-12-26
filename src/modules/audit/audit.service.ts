@@ -1,5 +1,7 @@
+import { toPage } from "../../shared/cursor.js";
 import { currentIds, service as program } from "../../shared/logger.js";
 import type { AuditRepository } from "./audit.repository.js";
+import type { AuditRecord, RecordsQuery } from "./audit.schemas.js";
 
 // Who does it. The name is the email of the user, or the name and the prefix of the key.
 export interface Actor {
@@ -51,6 +53,21 @@ export const createAuditService = (repository: AuditRepository) => ({
       changes,
       requestId: currentIds().requestId,
     });
+  },
+
+  async list({ projectId, actorId, action, from, to, cursor, limit }: RecordsQuery) {
+    const search = { projectId, actorId, action, from, to, cursor, limit: limit + 1 };
+    const { items, nextCursor } = toPage(await repository.list(search), limit);
+    const records = items.map(
+      ({ createdAt, actorType, actorId, actorName, ip, changes, ...rest }): AuditRecord => ({
+        ...rest,
+        createdAt: createdAt.toISOString(),
+        actor: { type: actorType, id: actorId, name: actorName, ip },
+        // The database only knows that it is JSON. Nothing else than record() writes it.
+        changes: changes as AuditRecord["changes"],
+      }),
+    );
+    return { records, nextCursor };
   },
 });
 
