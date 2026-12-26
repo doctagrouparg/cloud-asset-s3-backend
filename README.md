@@ -168,17 +168,19 @@ It asks for the name and, twice, for the password, which is not shown. The passw
 
 A person signs in to the dashboard with an email and a password, and the browser gets a cookie:
 
-| Route                      | What it does                                |
-| -------------------------- | ------------------------------------------- |
-| `POST /api/v1/auth/login`  | Signs in, with an `email` and a `password`  |
-| `GET /api/v1/auth/session` | Says who is signed in, and what they can do |
-| `POST /api/v1/auth/logout` | Signs out                                   |
+| Route                        | What it does                                                           |
+| ---------------------------- | ---------------------------------------------------------------------- |
+| `POST /api/v1/auth/login`    | Signs in, with an `email` and a `password`                             |
+| `GET /api/v1/auth/session`   | Says who is signed in, and what they can do                            |
+| `POST /api/v1/auth/logout`   | Signs out                                                              |
+| `POST /api/v1/auth/password` | Changes the own password, with a `currentPassword` and a `newPassword` |
 
 - A session ends after 8 hours without being used, and 7 days after signing in at most. `src/modules/auth/auth.service.ts` has both times.
 - The sessions are in PostgreSQL, and each request looks for its own. So signing out, or disabling a user, counts from the next one.
 - The cookie has a token, and the database only has its hash. The token is not in any answer, and the code of a page cannot read the cookie.
 - Signing in always gives another token. It closes the session that the browser had, and deletes the ones of that person that already ended.
 - An email that nobody has, a wrong password and a disabled user get the same `401`, in the same time.
+- Changing the password closes every session of that person, also the one that asks for it. Whoever was signing in with the old one at that moment does not get in either.
 - A session keeps the IP address and the browser that it was opened from. The address is the one that Nginx says in `X-Forwarded-For`, as in `nginx.conf`.
 
 ### Too many attempts
@@ -186,6 +188,7 @@ A person signs in to the dashboard with an email and a password, and the browser
 After 5 attempts that fail in 15 minutes with the same email, or 20 from the same address, the next one gets a `429`, even with the right password. `Retry-After` says how many seconds to wait. `src/modules/auth/login-attempts.ts` has the limits.
 
 - Signing in puts the counter of the email back to zero, but not the one of the address.
+- A wrong current password, when somebody changes it, counts as one more attempt.
 - They count before checking the password, which is slow. That way, many at the same time do not get past the limit.
 - The counters are in Redis. If it does not answer, nobody new signs in until it is back, and the open sessions go on.
 

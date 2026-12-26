@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { Client } from "pg";
-import { inject, onTestFinished } from "vitest";
+import { expect, inject, onTestFinished, vi } from "vitest";
 import { createClient } from "../src/lib/create-client.js";
 import { start } from "./program.js";
 
@@ -42,4 +42,32 @@ export async function createMigratedDatabase() {
   const db = createClient(appUrl);
   onTestFinished(() => db.close());
   return { ownerUrl, appUrl, db };
+}
+
+// Makes them arrive at the same time: all of them wait to write in the table, in that order, and only
+// then they go on.
+export async function together<Result>(
+  ownerUrl: string,
+  table: "Session" | "User",
+  requests: (() => Promise<Result>)[],
+) {
+  const client = new Client(ownerUrl);
+  await client.connect();
+  try {
+    await client.query(`BEGIN; LOCK TABLE "${table}" IN SHARE ROW EXCLUSIVE MODE`);
+    const answers: Promise<Result>[] = [];
+    for (const request of requests) {
+      answers.push(request());
+      const waiting = `SELECT 1 FROM pg_locks JOIN pg_database ON pg_database.oid = database
+        WHERE datname = current_database() AND NOT granted`;
+      await vi.waitFor(
+        async () => expect((await client.query(waiting)).rows).toHaveLength(answers.length),
+        { timeout: 10_000 },
+      );
+    }
+    await client.query("COMMIT");
+    return await Promise.all(answers);
+  } finally {
+    await client.end();
+  }
 }
