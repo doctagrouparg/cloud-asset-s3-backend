@@ -245,6 +245,15 @@ await audit.record({
 - A record is never changed or deleted. No route does it, and PostgreSQL does not let the programs do it either.
 - It keeps the email of the user, so it still says who it was when that user is not there anymore.
 
+`GET /api/v1/audit-logs` lists them, from the newest to the oldest, for whoever has `audit:read`. It is a [list with a cursor](#lists-that-grow-without-end), and these leave out the rest. With several, a record has to match all of them:
+
+| Parameter    | Which ones                                           |
+| ------------ | ---------------------------------------------------- |
+| `projectId`  | The ones about that project                          |
+| `actorId`    | What that user or that API key did                   |
+| `action`     | The ones of that action, like `user.created`         |
+| `from`, `to` | Since `from`, and before `to`: that one is not in it |
+
 ## Queues
 
 What takes a while does not run in the API. The API leaves a job in a queue, and a worker does it. The queues are in Redis, and [BullMQ](https://docs.bullmq.io) handles them.
@@ -292,14 +301,26 @@ Every route starts with `/api/v1`, and every answer has one of these two shapes:
 - Every answer has `Cache-Control: no-store`, so that the browser does not keep a copy of it.
 - Only `VALIDATION_ERROR` has `details`. If the body is missing or cannot be read, `field` is `body`.
 
-| In a route                    | Use                                                              |
-| ----------------------------- | ---------------------------------------------------------------- |
-| To say who can use it         | `allow()`, before anything else. See [Permissions](#permissions) |
-| To answer                     | `sendData()`, from `src/shared/responses.ts`                     |
-| To check what the client sent | `schema.parse()`. What is not valid gets a `400`                 |
-| To reject a request           | `throw` one of the errors of `src/shared/errors/app-error.ts`    |
+| In a route                    | Use                                                                             |
+| ----------------------------- | ------------------------------------------------------------------------------- |
+| To say who can use it         | `allow()`, before anything else. See [Permissions](#permissions)                |
+| To answer                     | `sendData()`, from `src/shared/responses.ts`                                    |
+| To answer a list              | `src/shared/cursor.ts`, if it [grows without end](#lists-that-grow-without-end) |
+| To check what the client sent | `schema.parse()`. What is not valid gets a `400`                                |
+| To reject a request           | `throw` one of the errors of `src/shared/errors/app-error.ts`                   |
 
 Any other error gets a `500` that does not say what happened: the log does. To check something that the client did not send, like the answer of another service, use `safeParse()`. With `parse()`, the client would get a `400` for a mistake that is not its own.
+
+### Lists that grow without end
+
+They are given in pages, from the newest to the oldest, and nobody counts how many there are. `limit` says how many go in a page: 50 if it is missing, and 100 at most. `meta.nextCursor` is what to send in `cursor` to get the next page. The last one does not have it. New rows do not move the ones of the next pages.
+
+`src/modules/audit/` shows how to make one:
+
+1. In its schemas, `...cursorQuery` goes with the filters, and `cursorMetaSchema` in the `meta` of `describeRoute()`.
+2. The service asks for one row more than `limit`, and `toPage()` makes the page and its cursor.
+3. The repository sorts by `createdAt` and by `id`, because two rows can have the same date. Besides `cursor()`, it needs the condition on the date that is there: without it, PostgreSQL reads every newer row.
+4. The table needs an index that ends with those two columns, like `[projectId, createdAt, id]`.
 
 ## Contract
 

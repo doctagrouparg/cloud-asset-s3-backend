@@ -2,6 +2,7 @@ import express, { Router } from "express";
 import helmet from "helmet";
 import { z } from "zod";
 import { isReady } from "./lib/ready.js";
+import { createAuditModule } from "./modules/audit/index.js";
 import { type AuthNeeds, createAuthModule } from "./modules/auth/index.js";
 import { allowAnybody, checkAccess } from "./shared/access.js";
 import { NotFoundError } from "./shared/errors/app-error.js";
@@ -13,8 +14,10 @@ import { requestLog } from "./shared/middlewares/request-log.js";
 // The routes of all the modules.
 export const createRoutes = (needs: AuthNeeds) => {
   const routes = Router();
+  const auth = createAuthModule(needs);
 
-  routes.use("/auth", createAuthModule(needs).router);
+  routes.use("/auth", auth.router);
+  routes.use("/audit-logs", createAuditModule(needs).createRouter(auth.allow));
 
   return routes;
 };

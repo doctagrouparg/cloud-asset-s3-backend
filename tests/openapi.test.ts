@@ -104,6 +104,7 @@ test("the API answers what the contract says", async () => {
   const { send, logIn, cookie, csrf } = await openClient();
 
   expect((await send("GET", "/auth/session", { headers: { cookie } })).status).toBe(200);
+  expect((await send("GET", "/audit-logs", { headers: { cookie } })).status).toBe(200);
   expect((await send("POST", "/auth/logout", { headers: { cookie, ...csrf } })).status).toBe(200);
   const wrong = { email: "nadie@ejemplo.test", password };
   for (let attempt = 0; attempt < 5; attempt++) expect((await logIn(wrong)).status).toBe(401);
