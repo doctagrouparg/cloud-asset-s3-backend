@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net";
 import { Router } from "express";
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { z } from "zod";
+import { allowAnybody } from "../src/shared/access.js";
 import { NotFoundError } from "../src/shared/errors/app-error.js";
 import { logger } from "../src/shared/logger.js";
 import { sendData } from "../src/shared/responses.js";
@@ -19,20 +20,20 @@ const userSchema = z.object({
 });
 
 const routes = Router();
-routes.get("/users", (_request, response) => {
+routes.get("/users", allowAnybody, (_request, response) => {
   sendData(response, [{ id: "1" }], { total: 1 });
 });
-routes.post("/users", (request, response) => {
+routes.post("/users", allowAnybody, (request, response) => {
   sendData(response.status(201), userSchema.parse(request.body));
 });
-routes.get("/users/:id", async () => {
+routes.get("/users/:id", allowAnybody, async () => {
   throw new NotFoundError("El usuario no existe");
 });
-routes.get("/failure", async (_request, response) => {
+routes.get("/failure", allowAnybody, async (_request, response) => {
   response.type("csv");
   throw new Error(`Cannot run ${query}`);
 });
-routes.get("/failure-halfway", async (_request, response) => {
+routes.get("/failure-halfway", allowAnybody, async (_request, response) => {
   response.write("The first part");
   throw new Error(`Cannot run ${query}`);
 });

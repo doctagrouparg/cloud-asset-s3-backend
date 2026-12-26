@@ -1,5 +1,6 @@
 import { dictionary } from "@zxcvbn-ts/language-common";
 import { z } from "zod";
+import { roles } from "./roles.js";
 
 const commonPasswords = new Set(dictionary["passwords-common"]);
 
@@ -26,7 +27,7 @@ export const userSchema = z
     id: z.uuid(),
     email: z.email(),
     name: z.string(),
-    role: z.enum(["SUPER_ADMIN"]),
+    role: z.enum(roles),
   })
   // Its name in the contract.
   .meta({ id: "User" });

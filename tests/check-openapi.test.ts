@@ -59,7 +59,7 @@ async function createRepository() {
 type Route = Partial<Parameters<typeof describeRoute>[0]>;
 
 const describe = (route: Route) =>
-  describeRoute({ summary: "Something", access: "read", data: z.null(), ...route });
+  describeRoute({ summary: "Something", access: "session", data: z.null(), ...route });
 const contractWith = (route: Route, others: ZodOpenApiPathsObject = {}) =>
   createContract({ "/projects/{id}": { get: describe(route) }, ...others });
 
@@ -155,8 +155,10 @@ const breaking: [string, Route, Route, string][] = [
     "`data/size`",
   ],
   ["a stricter validation", body({ slug: text }), body({ slug: text.max(10) }), "`slug`"],
-  ["asking for a session", { access: "public" }, { access: "read" }, "security"],
-  ["asking for the CSRF token", { access: "read" }, { access: "change" }, "security"],
+  ["asking for a session", { access: "public" }, { access: "session" }, "security"],
+  ["asking for the CSRF token", {}, { change: true }, "security"],
+  ["asking for a permission", {}, { access: "projects:read" }, "security"],
+  ["another permission", { access: "projects:read" }, { access: "users:read" }, "security"],
 ];
 
 test.concurrent.for(breaking)("stops %s", async ([, before, after, expected]) => {

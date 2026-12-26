@@ -51,6 +51,13 @@
                         "user": {
                           "$ref": "#/components/schemas/User"
                         },
+                        "permissions": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Permission"
+                          },
+                          "description": "The ones of the role"
+                        },
                         "csrfToken": {
                           "type": "string",
                           "description": "It goes in X-CSRF-Token, in every change"
@@ -58,6 +65,7 @@
                       },
                       "required": [
                         "user",
+                        "permissions",
                         "csrfToken"
                       ]
                     },
@@ -149,6 +157,13 @@
                         "user": {
                           "$ref": "#/components/schemas/User"
                         },
+                        "permissions": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Permission"
+                          },
+                          "description": "The ones of the role"
+                        },
                         "csrfToken": {
                           "type": "string",
                           "description": "It goes in X-CSRF-Token, in every change"
@@ -156,6 +171,7 @@
                       },
                       "required": [
                         "user",
+                        "permissions",
                         "csrfToken"
                       ]
                     },
@@ -281,7 +297,9 @@
           "role": {
             "type": "string",
             "enum": [
-              "SUPER_ADMIN"
+              "SUPER_ADMIN",
+              "ADMIN",
+              "VIEWER"
             ]
           }
         },
@@ -290,6 +308,38 @@
           "email",
           "name",
           "role"
+        ]
+      },
+      "Permission": {
+        "type": "string",
+        "enum": [
+          "uploads:write",
+          "assets:read",
+          "assets:write",
+          "assets:publish",
+          "assets:purge",
+          "folders:read",
+          "folders:write",
+          "media:sign",
+          "profiles:read",
+          "profiles:write",
+          "jobs:read",
+          "jobs:write",
+          "domains:read",
+          "domains:write",
+          "webhooks:read",
+          "webhooks:write",
+          "usage:read",
+          "audit:read",
+          "api-keys:read",
+          "api-keys:write",
+          "platform-keys:write",
+          "projects:read",
+          "projects:write",
+          "users:read",
+          "users:write",
+          "settings:read",
+          "settings:write"
         ]
       },
       "Error": {

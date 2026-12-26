@@ -168,11 +168,11 @@ It asks for the name and, twice, for the password, which is not shown. The passw
 
 A person signs in to the dashboard with an email and a password, and the browser gets a cookie:
 
-| Route                      | What it does                               |
-| -------------------------- | ------------------------------------------ |
-| `POST /api/v1/auth/login`  | Signs in, with an `email` and a `password` |
-| `GET /api/v1/auth/session` | Says who is signed in, and with which role |
-| `POST /api/v1/auth/logout` | Signs out                                  |
+| Route                      | What it does                                |
+| -------------------------- | ------------------------------------------- |
+| `POST /api/v1/auth/login`  | Signs in, with an `email` and a `password`  |
+| `GET /api/v1/auth/session` | Says who is signed in, and what they can do |
+| `POST /api/v1/auth/logout` | Signs out                                   |
 
 - A session ends after 8 hours without being used, and 7 days after signing in at most. `src/modules/auth/auth.service.ts` has both times.
 - The sessions are in PostgreSQL, and each request looks for its own. So signing out, or disabling a user, counts from the next one.
@@ -198,8 +198,31 @@ The browser sends the cookie by itself, even if it is another site that makes th
 | `Origin`       | The address of the dashboard, `ADMIN_URL`. The browser writes it, and signing in needs it too    |
 | `X-CSRF-Token` | The `csrfToken` that `POST /auth/login` and `GET /auth/session` answer. Each session has its own |
 
-- `requireSession` checks both, so a new route does not have to do anything. A `GET` does not need them, so it can never change anything.
+- [`allow()`](#permissions) checks both, so a new route does not have to do anything else. A `GET` does not need them, so it can never change anything.
 - To sign in from a terminal, write that header: `curl --header "Origin: http://admin.localhost"`.
+
+## Permissions
+
+Each person has a role, and each role has some permissions. They are the same in every project:
+
+| Role          | What it can do                                                                                           |
+| ------------- | -------------------------------------------------------------------------------------------------------- |
+| `SUPER_ADMIN` | Everything                                                                                               |
+| `ADMIN`       | Everything but the users, the settings of the platform, and the API keys that work in every project      |
+| `VIEWER`      | See projects, the library, jobs, domains and statistics. Not the webhooks, the API keys or the audit log |
+
+Every route starts by saying who can use it, with `allow()`. The `auth` module makes it, and `src/app.ts` gives it to the routes of the other ones:
+
+```ts
+router.get("/", allow("projects:read"), controller.list);
+router.post("/", allow("projects:write"), controller.create);
+```
+
+- Besides a permission, it takes `"session"`, for whoever signed in, and `"public"`, for anybody.
+- If a route does not start with it, the API does not start, and the error says which one it is.
+- Without the permission, the answer is a `403`. The permission is looked at after the session and before what the client sent.
+- The role is read in each request, so another one counts from the next.
+- `src/shared/permissions.ts` has all the permissions, and `src/modules/users/roles.ts` the ones of each role. The dashboard does not have its own list: it gets the ones of the person when signing in.
 
 ## Audit log
 
@@ -216,7 +239,7 @@ await audit.record({
 ```
 
 - A new `action` goes in the list of `src/modules/audit/audit.service.ts`.
-- `actor` is a user or an API key, with its IP address. `requireSession` leaves it in `response.locals.actor`. What nobody asked for by the API, like a scheduled task, is `system`.
+- `actor` is a user or an API key, with its IP address. [`allow()`](#permissions) leaves it in `response.locals.actor`. What nobody asked for by the API, like a scheduled task, is `system`.
 - `projectId` can only be `null` if the change is not about a project. With it missing, the people of that project would not see it.
 - `changes` has what each field had and has. If one of them is a password, a key or a token, `record()` fails, and so does the change: that it changed is already in `action`.
 - A record is never changed or deleted. No route does it, and PostgreSQL does not let the programs do it either.
@@ -269,11 +292,12 @@ Every route starts with `/api/v1`, and every answer has one of these two shapes:
 - Every answer has `Cache-Control: no-store`, so that the browser does not keep a copy of it.
 - Only `VALIDATION_ERROR` has `details`. If the body is missing or cannot be read, `field` is `body`.
 
-| In a route                    | Use                                                           |
-| ----------------------------- | ------------------------------------------------------------- |
-| To answer                     | `sendData()`, from `src/shared/responses.ts`                  |
-| To check what the client sent | `schema.parse()`. What is not valid gets a `400`              |
-| To reject a request           | `throw` one of the errors of `src/shared/errors/app-error.ts` |
+| In a route                    | Use                                                              |
+| ----------------------------- | ---------------------------------------------------------------- |
+| To say who can use it         | `allow()`, before anything else. See [Permissions](#permissions) |
+| To answer                     | `sendData()`, from `src/shared/responses.ts`                     |
+| To check what the client sent | `schema.parse()`. What is not valid gets a `400`                 |
+| To reject a request           | `throw` one of the errors of `src/shared/errors/app-error.ts`    |
 
 Any other error gets a `500` that does not say what happened: the log does. To check something that the client did not send, like the answer of another service, use `safeParse()`. With `parse()`, the client would get a `400` for a mistake that is not its own.
 
@@ -283,11 +307,11 @@ Any other error gets a `500` that does not say what happened: the log does. To c
 
 After adding or changing a route:
 
-1. Describe it in the `*.schemas.ts` of its module with `describeRoute()`, as the [sample](#modules) does. Of its errors, only the ones of its own: the ones for a value that is not valid, for not being signed in, for a change from another site and for a failure are added by themselves.
+1. Describe it in the `*.schemas.ts` of its module with `describeRoute()`, as the [sample](#modules) does. Its `access` is the one that the route says with `allow()`, and `change: true` goes in the ones that are not a `GET`. Of its errors, only the ones of its own: the ones for a value that is not valid, for not being signed in, for a missing permission, for a change from another site and for a failure are added by themselves.
 2. If it is the first one of its module, add its paths in `scripts/openapi.ts`.
 3. Run `pnpm run openapi`, and commit `openapi.json` too.
 
-`pnpm test` fails if a route is not in the contract, and says which one. It also fails if `openapi.json` is not the one that the code generates, if it is not valid, or if a route does not ask for a session or for the CSRF token and the contract says that it does.
+`pnpm test` fails if a route is not in the contract, or if the contract says that others can use it, and says which one. It also fails if `openapi.json` is not the one that the code generates, if it is not valid, or if a route does not ask for the CSRF token and the contract says that it does.
 
 - `/health` and `/ready` are not in it: only Docker uses them.
 - If a merge leaves a conflict in `openapi.json`, solve the ones of the code and run `pnpm run openapi` again.
@@ -428,7 +452,7 @@ It runs the checks again, builds the image and leaves it in `ghcr.io/doctagroupa
 
 The API is one program, divided in modules. Each one is a folder in `src/modules/`, and the rest of the code can only import its `index.ts`.
 
-To create one, copy the sample, `src/modules/examples/`, and replace `example` with the name of the new one in singular, also in the names of the files. Each file says what goes in it. Nothing uses the sample, and it is not in the image.
+To create one, copy the sample, `src/modules/examples/`, and replace `example` with the name of the new one in singular, also in the names of the files. Each file says what goes in it. Nothing uses the sample, and it is not in the image. If the new one has routes, add them in `createRoutes()`, in `src/app.ts`: `routes.use("/folders", createFoldersModule({ db }).createRouter(allow))`.
 
 The queries of a project always filter by it. They go through `db.orm`, which fails if the value of a filter is `undefined`. `db.sql` does not check it, and without a filter it changes every row.
 
