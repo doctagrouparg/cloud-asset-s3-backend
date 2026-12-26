@@ -48,7 +48,7 @@ export async function createMigratedDatabase() {
 // then they go on, in that order. Waiting for the whole table, the last one could go first.
 export async function together<Result>(
   ownerUrl: string,
-  table: "Session" | "User" | "UserMfa",
+  table: "Project" | "Session" | "User" | "UserMfa",
   requests: (() => Promise<Result>)[],
 ) {
   const client = new Client(ownerUrl);

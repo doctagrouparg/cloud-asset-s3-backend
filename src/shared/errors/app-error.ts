@@ -14,6 +14,7 @@ export const statusOf = {
   MFA_SETUP_REQUIRED: 403,
   NOT_FOUND: 404,
   CONFLICT: 409,
+  EDIT_CONFLICT: 409,
   RATE_LIMITED: 429,
   INTERNAL_ERROR: 500,
 } as const;
@@ -77,6 +78,14 @@ export class NotFoundError extends AppError {
 export class ConflictError extends AppError {
   constructor(message: string) {
     super(message, "CONFLICT");
+  }
+}
+
+// Not the one before, which another value solves: here somebody else changed it first, and whoever
+// asks has to see how it is now.
+export class EditConflictError extends AppError {
+  constructor() {
+    super("Alguien lo cambió antes. Hay que volver a cargarlo", "EDIT_CONFLICT");
   }
 }
 

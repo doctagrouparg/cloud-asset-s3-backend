@@ -17,6 +17,8 @@ export const system: Actor = { type: "SYSTEM", name: program };
 
 // What can be recorded: each module adds its own. The first part says what resourceId is.
 export type Action =
+  | "project.created"
+  | "project.updated"
   | "user.created"
   | "user.logged_in"
   | "user.login_failed"

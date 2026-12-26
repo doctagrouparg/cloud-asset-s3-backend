@@ -90,6 +90,13 @@ test("rejects the secrets that are too short, and an ADMIN_URL that is not an ad
   expect(output).not.toContain(password);
 });
 
+test("rejects a limit of the platform that would not let any file in", async () => {
+  const output = await failToStart({ ...validEnv, IMAGE_MAX_BYTES: "0", VIDEO_MAX_SECONDS: "5m" });
+
+  expect(output).toContain("IMAGE_MAX_BYTES");
+  expect(output).toContain("VIDEO_MAX_SECONDS");
+});
+
 test("only accepts a deployed environment with NODE_ENV=production", async () => {
   const output = await failToStart({ ...validEnv, APP_ENV: "develop" });
 

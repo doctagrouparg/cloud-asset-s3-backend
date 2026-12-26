@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { createApp, createRoutes } from "../app.js";
 import { env } from "../config/env.js";
+import { platformLimitsSchema } from "../config/platform-limits.js";
 import { readEnv } from "../config/read-env.js";
 import { prisma } from "../lib/prisma.js";
 import { redis } from "../lib/redis.js";
@@ -24,6 +25,7 @@ const routes = createRoutes({
   sessionSecret: SESSION_SECRET,
   appEnv: env.APP_ENV,
   encryptionKey: Buffer.from(ENCRYPTION_KEY, "hex"),
+  platformLimits: readEnv(platformLimitsSchema),
 });
 const { server, stop } = createStoppableServer(createApp(routes));
 
