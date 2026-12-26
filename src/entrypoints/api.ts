@@ -9,10 +9,11 @@ import { runUntilStopped } from "../shared/shutdown.js";
 import { createStoppableServer } from "../shared/stoppable-server.js";
 
 // In the servers only this program has them, so they are not in env.ts, which the others use.
-const { ADMIN_URL, SESSION_SECRET } = readEnv(
+const { ADMIN_URL, SESSION_SECRET, ENCRYPTION_KEY } = readEnv(
   z.object({
     ADMIN_URL: z.url({ protocol: /^https?$/ }),
     SESSION_SECRET: z.string().min(32),
+    ENCRYPTION_KEY: z.hex().length(64),
   }),
 );
 
@@ -21,6 +22,8 @@ const routes = createRoutes({
   redis,
   adminUrl: ADMIN_URL,
   sessionSecret: SESSION_SECRET,
+  appEnv: env.APP_ENV,
+  encryptionKey: Buffer.from(ENCRYPTION_KEY, "hex"),
 });
 const { server, stop } = createStoppableServer(createApp(routes));
 

@@ -87,6 +87,7 @@ The programs check theirs when they start. If one is missing or is not valid, th
 | `TEMP_DIR`           | Folder where a file waits, from when it arrives until it is processed. All the programs share it               |
 | `ADMIN_URL`          | Address of the dashboard. Only the API needs it, for the [sessions](#sessions), and `make up` sets it          |
 | `SESSION_SECRET`     | What the CSRF token of the sessions is made with. It is a secret, and only the API needs it                    |
+| `ENCRYPTION_KEY`     | What the secrets of the [second factor](#second-factor) are encrypted with. It is a secret, only for the API   |
 | `APP_VERSION`        | Version that the [logs](#logs) show. Nobody sets it here: the image has it since it is [built](#image)         |
 
 ## Database
@@ -197,6 +198,23 @@ After 5 attempts that fail in 15 minutes with the same email, or 20 from the sam
 - A wrong current password, when somebody changes it, counts as one more attempt.
 - They count before checking the password, which is slow. That way, many at the same time do not get past the limit.
 - The counters are in Redis. If it does not answer, nobody new signs in until it is back, and the open sessions go on.
+
+### Second factor
+
+A person can add the codes of 6 digits of an application, like Google Authenticator, to their password:
+
+| Route                           | What it does                                                                            |
+| ------------------------------- | --------------------------------------------------------------------------------------- |
+| `POST /api/v1/auth/mfa/setup`   | Gives the secret for the application: `secret`, to write it, and `uri`, for the QR code |
+| `POST /api/v1/auth/mfa/confirm` | Turns it on, with a first `code` of the application. Answers with the `recoveryCodes`   |
+
+> Signing in does not ask for it yet.
+
+- It is not on until a code confirms that the application has the secret. Starting again gives another one, and the one before stops working.
+- The code before and the one after are good too, so a phone can have its clock wrong by 30 seconds.
+- There are ten recovery codes, for when the application is not at hand. Each one works once. Only that answer has them: the database has their hash.
+- The database has the secret encrypted with `ENCRYPTION_KEY`, which is another one in each environment. Without that key nobody can read it, so if the key is lost or changes, everybody has to turn on their second factor again.
+- Whoever has it on gets a `409` in both routes.
 
 ### Changes from other sites
 

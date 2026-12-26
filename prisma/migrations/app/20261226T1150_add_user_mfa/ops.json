@@ -1,0 +1,151 @@
+[
+  {
+    "id": "table.UserMfa",
+    "label": "Create table \"UserMfa\"",
+    "summary": "Creates table \"UserMfa\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "UserMfa"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"UserMfa\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"UserMfa\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"UserMfa\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"UserMfa\"",
+        "sql": "CREATE TABLE \"public\".\"UserMfa\" (\n  \"enabledAt\" timestamptz(3),\n  \"encryptedSecret\" text NOT NULL,\n  \"id\" uuid NOT NULL,\n  \"recoveryCodeHashes\" text[] NOT NULL,\n  \"userId\" uuid NOT NULL,\n  PRIMARY KEY (\"id\"),\n  CONSTRAINT \"UserMfa_recoveryCodeHashes_elem_not_null_dcc76947\" CHECK (array_position(\"recoveryCodeHashes\", NULL) IS NULL)\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"UserMfa\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"UserMfa\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"UserMfa\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "unique.UserMfa.UserMfa_userId_key",
+    "label": "Add unique constraint on \"UserMfa\" (userId)",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "unique",
+        "name": "UserMfa_userId_key",
+        "table": "UserMfa"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"UserMfa_userId_key\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "UserMfa_userId_key",
+          "public",
+          "\"public\".\"UserMfa\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "constraint \"UserMfa_userId_key\" on \"UserMfa\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add unique constraint \"UserMfa_userId_key\"",
+        "sql": "ALTER TABLE \"public\".\"UserMfa\" ADD CONSTRAINT \"UserMfa_userId_key\" UNIQUE (\"userId\")"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify unique constraint \"UserMfa_userId_key\" exists on (userId)",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb)) AS \"result\"",
+        "params": [
+          "UserMfa_userId_key",
+          "public",
+          "\"public\".\"UserMfa\"",
+          "u",
+          "[\"userId\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.UserMfa.UserMfa_userId_fkey",
+    "label": "Add foreign key \"UserMfa_userId_fkey\" on \"UserMfa\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "UserMfa_userId_fkey",
+        "table": "UserMfa"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"UserMfa_userId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "UserMfa_userId_fkey",
+          "public",
+          "\"public\".\"UserMfa\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"UserMfa_userId_fkey\" on \"UserMfa\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"UserMfa_userId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"UserMfa\"\nADD CONSTRAINT \"UserMfa_userId_fkey\"\nFOREIGN KEY (\"userId\")\nREFERENCES \"public\".\"User\" (\"id\")\nON DELETE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"UserMfa_userId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "UserMfa_userId_fkey",
+          "public",
+          "\"public\".\"UserMfa\"",
+          "f",
+          "[\"userId\"]",
+          "\"public\".\"User\"",
+          "[\"id\"]",
+          "c",
+          "a"
+        ]
+      }
+    ]
+  }
+]

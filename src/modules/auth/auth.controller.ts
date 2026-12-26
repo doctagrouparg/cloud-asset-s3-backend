@@ -5,15 +5,23 @@ import type { SessionResponse } from "./allow.js";
 import {
   credentialsSchema,
   idParamsSchema,
+  mfaConfirmationSchema,
   passwordChangeSchema,
   type SessionData,
   sessionsQuerySchema,
 } from "./auth.schemas.js";
 import { type AuthService, maxAge } from "./auth.service.js";
 import type { Csrf } from "./csrf.js";
+import type { MfaService } from "./mfa.service.js";
 import { clearSessionCookie, readSessionCookie, setSessionCookie } from "./session-cookie.js";
 
-export const createAuthController = (service: AuthService, csrf: Csrf) => {
+interface Needs {
+  service: AuthService;
+  mfa: MfaService;
+  csrf: Csrf;
+}
+
+export const createAuthController = ({ service, mfa, csrf }: Needs) => {
   const describe = (user: User, token: string | undefined): SessionData => ({
     user,
     permissions: [...permissionsOf[user.role]],
@@ -73,6 +81,15 @@ export const createAuthController = (service: AuthService, csrf: Csrf) => {
       const { id } = idParamsSchema.parse(request.params);
       await service.closeSessions(id, response.locals.actor);
       sendData(response, null);
+    },
+
+    setUpMfa: async (_request: Request, response: SessionResponse) => {
+      sendData(response, await mfa.setUp(response.locals.user));
+    },
+
+    confirmMfa: async (request: Request, response: SessionResponse) => {
+      const { code } = mfaConfirmationSchema.parse(request.body);
+      sendData(response, await mfa.confirm(code, response.locals));
     },
   };
 };

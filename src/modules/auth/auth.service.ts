@@ -40,7 +40,7 @@ interface Browser {
 }
 
 // Who is signed in, as allow() leaves it.
-interface Who {
+export interface Who {
   user: User;
   actor: Actor;
 }

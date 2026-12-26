@@ -47,6 +47,7 @@
     "express": "5.3.0",
     "helmet": "9.0.0",
     "ioredis": "6.2.0",
+    "otplib": "13.6.0",
     "pg": "8.23.1",
     "pino": "10.4.0",
     "temporal-polyfill": "1.0.9",

@@ -44,22 +44,24 @@ export async function createMigratedDatabase() {
   return { ownerUrl, appUrl, db };
 }
 
-// Makes them arrive at the same time: all of them wait to write in the table, in that order, and only
-// then they go on.
+// Makes them arrive at the same time: all of them wait to change the same row of the table, and only
+// then they go on, in that order. Waiting for the whole table, the last one could go first.
 export async function together<Result>(
   ownerUrl: string,
-  table: "Session" | "User",
+  table: "Session" | "User" | "UserMfa",
   requests: (() => Promise<Result>)[],
 ) {
   const client = new Client(ownerUrl);
   await client.connect();
   try {
-    await client.query(`BEGIN; LOCK TABLE "${table}" IN SHARE ROW EXCLUSIVE MODE`);
+    await client.query(`BEGIN; SELECT 1 FROM "${table}" FOR UPDATE`);
     const answers: Promise<Result>[] = [];
     for (const request of requests) {
       answers.push(request());
-      const waiting = `SELECT 1 FROM pg_locks JOIN pg_database ON pg_database.oid = database
-        WHERE datname = current_database() AND NOT granted`;
+      // What the first one waits for does not say its database, but its other locks do.
+      const waiting = `SELECT DISTINCT pid FROM pg_locks WHERE NOT granted AND pid IN (
+        SELECT pid FROM pg_locks JOIN pg_database ON pg_database.oid = database
+        WHERE datname = current_database())`;
       await vi.waitFor(
         async () => expect((await client.query(waiting)).rows).toHaveLength(answers.length),
         { timeout: 10_000 },
