@@ -3,6 +3,14 @@ import { isStructuredError } from "@prisma/orm-postgres/runtime";
 import type { Db } from "../../lib/create-client.js";
 
 export const createMfaRepository = (db: Db) => ({
+  isOn: async (userId: string) =>
+    Boolean(
+      await db.orm.public.UserMfa.where({ userId })
+        .where((mfa) => mfa.enabledAt.isNotNull())
+        .select("userId")
+        .first(),
+    ),
+
   find: (userId: string) =>
     db.orm.public.UserMfa.where({ userId })
       .select("userId", "encryptedSecret", "enabledAt")
@@ -38,6 +46,12 @@ export const createMfaRepository = (db: Db) => ({
     db.orm.public.UserMfa.where({ userId })
       .where((mfa) => or(mfa.lastTimeStep.isNull(), mfa.lastTimeStep.lt(lastTimeStep)))
       .updateAndCount({ lastTimeStep }),
+
+  // It says no if it was not on.
+  turnOff: (userId: string) =>
+    db.orm.public.UserMfa.where({ userId })
+      .where((mfa) => mfa.enabledAt.isNotNull())
+      .deleteAndCount(),
 
   async useRecoveryCode(userId: string, hash: string) {
     const change = db.raw.sql`UPDATE "UserMfa"

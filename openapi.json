@@ -60,6 +60,23 @@
                               },
                               "description": "The ones of the role"
                             },
+                            "mfa": {
+                              "type": "object",
+                              "properties": {
+                                "enabled": {
+                                  "type": "boolean"
+                                },
+                                "required": {
+                                  "type": "boolean",
+                                  "description": "If the role needs it"
+                                }
+                              },
+                              "required": [
+                                "enabled",
+                                "required"
+                              ],
+                              "description": "The second factor. If it is required and not enabled, the person can only turn it on or sign out"
+                            },
                             "csrfToken": {
                               "type": "string",
                               "description": "It goes in X-CSRF-Token, in every change"
@@ -68,6 +85,7 @@
                           "required": [
                             "user",
                             "permissions",
+                            "mfa",
                             "csrfToken"
                           ]
                         },
@@ -196,6 +214,23 @@
                           },
                           "description": "The ones of the role"
                         },
+                        "mfa": {
+                          "type": "object",
+                          "properties": {
+                            "enabled": {
+                              "type": "boolean"
+                            },
+                            "required": {
+                              "type": "boolean",
+                              "description": "If the role needs it"
+                            }
+                          },
+                          "required": [
+                            "enabled",
+                            "required"
+                          ],
+                          "description": "The second factor. If it is required and not enabled, the person can only turn it on or sign out"
+                        },
                         "csrfToken": {
                           "type": "string",
                           "description": "It goes in X-CSRF-Token, in every change"
@@ -204,6 +239,7 @@
                       "required": [
                         "user",
                         "permissions",
+                        "mfa",
                         "csrfToken"
                       ]
                     },
@@ -302,6 +338,23 @@
                           },
                           "description": "The ones of the role"
                         },
+                        "mfa": {
+                          "type": "object",
+                          "properties": {
+                            "enabled": {
+                              "type": "boolean"
+                            },
+                            "required": {
+                              "type": "boolean",
+                              "description": "If the role needs it"
+                            }
+                          },
+                          "required": [
+                            "enabled",
+                            "required"
+                          ],
+                          "description": "The second factor. If it is required and not enabled, the person can only turn it on or sign out"
+                        },
                         "csrfToken": {
                           "type": "string",
                           "description": "It goes in X-CSRF-Token, in every change"
@@ -310,6 +363,7 @@
                       "required": [
                         "user",
                         "permissions",
+                        "mfa",
                         "csrfToken"
                       ]
                     },
@@ -492,7 +546,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN",
+            "description": "FORBIDDEN, MFA_SETUP_REQUIRED",
             "content": {
               "application/json": {
                 "schema": {
@@ -613,6 +667,16 @@
               }
             }
           },
+          "403": {
+            "description": "MFA_SETUP_REQUIRED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "500": {
             "description": "INTERNAL_ERROR",
             "content": {
@@ -691,7 +755,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN",
+            "description": "FORBIDDEN, MFA_SETUP_REQUIRED",
             "content": {
               "application/json": {
                 "schema": {
@@ -824,7 +888,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN",
+            "description": "FORBIDDEN, MFA_SETUP_REQUIRED",
             "content": {
               "application/json": {
                 "schema": {
@@ -921,7 +985,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN",
+            "description": "FORBIDDEN, MFA_SETUP_REQUIRED",
             "content": {
               "application/json": {
                 "schema": {
@@ -1198,6 +1262,234 @@
         }
       }
     },
+    "/auth/mfa/disable": {
+      "post": {
+        "summary": "Turns off the own second factor, if the role does not need it",
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "currentPassword": {
+                    "type": "string"
+                  },
+                  "code": {
+                    "description": "The one that the application shows, or a recovery one. Spaces and dashes do not matter",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "currentPassword",
+                  "code"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "null"
+                    },
+                    "meta": {
+                      "type": "object",
+                      "properties": {}
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "meta"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHORIZED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN, MFA_SETUP_REQUIRED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/users/{id}/mfa": {
+      "delete": {
+        "summary": "Turns off the second factor of another person, and closes their sessions",
+        "security": [
+          {
+            "session": [
+              "users:write"
+            ],
+            "csrf": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "null"
+                    },
+                    "meta": {
+                      "type": "object",
+                      "properties": {}
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "meta"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHORIZED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN, MFA_SETUP_REQUIRED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/audit-logs": {
       "get": {
         "summary": "Lists who did what, from the newest to the oldest",
@@ -1330,7 +1622,7 @@
             }
           },
           "403": {
-            "description": "FORBIDDEN",
+            "description": "FORBIDDEN, MFA_SETUP_REQUIRED",
             "content": {
               "application/json": {
                 "schema": {

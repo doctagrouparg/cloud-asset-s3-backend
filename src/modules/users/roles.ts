@@ -41,3 +41,11 @@ export const permissionsOf: Record<Role, readonly Permission[]> = {
   ADMIN: admin,
   VIEWER: viewer,
 };
+
+// Who can only sign in with a second factor: whoever can change something. That way, a password that
+// was stolen is not enough to do it.
+export const needsMfa: Record<Role, boolean> = {
+  SUPER_ADMIN: true,
+  ADMIN: true,
+  VIEWER: false,
+};

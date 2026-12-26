@@ -5,6 +5,8 @@ import type { User } from "../users/index.js";
 export interface Who {
   user: User;
   actor: Actor;
+  // If their second factor is on.
+  hasMfa: boolean;
 }
 
 // Who the audit log says that it was.

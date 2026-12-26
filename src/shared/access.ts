@@ -1,8 +1,12 @@
 import type { RequestHandler, Router } from "express";
 import type { Permission } from "./permissions.js";
 
-// Who can use a route: anybody, whoever signed in, or only who has that permission.
-export type Access = "public" | "session" | Permission;
+// Who can use a route: anybody, whoever signed in, or only who has that permission. "mfa-pending" is
+// whoever signed in too, even if they still have to turn on the second factor that their role needs.
+export type Access = "public" | "mfa-pending" | "session" | Permission;
+
+export const isPermission = (access: Access): access is Permission =>
+  access !== "public" && access !== "mfa-pending" && access !== "session";
 
 // What goes first in each route, and says who can use it. The module auth makes it, and src/app.ts
 // gives it to the others.

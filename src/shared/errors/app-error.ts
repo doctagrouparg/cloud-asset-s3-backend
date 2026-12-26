@@ -11,6 +11,7 @@ export const statusOf = {
   UNAUTHORIZED: 401,
   INVALID_CODE: 401,
   FORBIDDEN: 403,
+  MFA_SETUP_REQUIRED: 403,
   NOT_FOUND: 404,
   CONFLICT: 409,
   RATE_LIMITED: 429,
@@ -57,6 +58,13 @@ export class InvalidCodeError extends AppError {
 export class ForbiddenError extends AppError {
   constructor(message: string) {
     super(message, "FORBIDDEN");
+  }
+}
+
+// The permission is not what is missing, and turning it on is something that the person can do.
+export class MfaSetupRequiredError extends AppError {
+  constructor() {
+    super("Tu rol necesita el segundo factor: primero hay que activarlo", "MFA_SETUP_REQUIRED");
   }
 }
 

@@ -14,6 +14,7 @@ import {
   createUser,
   password,
   startApi,
+  turnOnMfa,
 } from "./api.js";
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -43,10 +44,16 @@ const createUnusedRoutes = () =>
 const sort = (routes: { method: string; path: string }[]) =>
   routes.toSorted((one, other) => (one.path + one.method).localeCompare(other.path + other.method));
 
-// What "security" says, with the words of the routes.
-const accessIn = ({ security = [] }: ZodOpenApiOperationObject) => {
+// If whoever has to turn on their second factor first cannot use it yet.
+const needsMfaIn = ({ responses }: ZodOpenApiOperationObject) =>
+  `${responses?.["403"]?.description}`.includes("MFA_SETUP_REQUIRED");
+
+// What the contract says, with the words of the routes.
+const accessIn = (operation: ZodOpenApiOperationObject) => {
+  const { security = [] } = operation;
   if (security.length === 0) return "public";
-  return security.flatMap(({ session = [] }) => session).join() || "session";
+  const permission = security.flatMap(({ session = [] }) => session).join();
+  return permission || (needsMfaIn(operation) ? "session" : "mfa-pending");
 };
 
 test("the contract has every route of the API, and no other, with who can use it", () => {
@@ -68,7 +75,7 @@ test("the contract has every route of the API, and no other, with who can use it
 // with nothing else in it.
 async function openClient() {
   const { db, url, wait, codeOf } = await startApi();
-  await createUser(db);
+  const { id } = await createUser(db, { ...ana, role: "SUPER_ADMIN" });
 
   const send = async (method: string, path: string, { body, headers }: Request = {}) => {
     const address = `${url}/api/v1${path.replaceAll(/{\w+}/g, crypto.randomUUID())}`;
@@ -80,16 +87,21 @@ async function openClient() {
     const operation = operations.find((it) => it.method === method && it.path === path);
     const answers = operation?.responses as Record<number, Answer>;
     const schema = answers[response.status]?.content["application/json"].schema;
-    const answer = (await response.json()) as { data?: { csrfToken?: string; secret?: string } };
+    const answer = (await response.json()) as {
+      data?: { csrfToken?: string; secret?: string };
+      error?: { code: string };
+    };
     expect(schema?.parse(answer), `${method} ${path} ${response.status}`).toEqual(answer);
 
     const [setCookie = ""] = response.headers.getSetCookie();
-    return { status: response.status, cookie: setCookie.split(";")[0] ?? "", data: answer.data };
+    const cookie = setCookie.split(";")[0] ?? "";
+    return { status: response.status, cookie, data: answer.data, code: answer.error?.code };
   };
   const logIn = (body: object) => send("POST", "/auth/login", { body });
 
   const { cookie, data } = await logIn({ email: ana.email, password });
-  return { send, logIn, wait, codeOf, cookie, csrf: { "X-CSRF-Token": `${data?.csrfToken}` } };
+  const csrf = { "X-CSRF-Token": `${data?.csrfToken}` };
+  return { send, logIn, wait, codeOf, cookie, csrf, turnOnMfa: () => turnOnMfa(db, id) };
 }
 
 interface Request {
@@ -105,13 +117,15 @@ test("the API answers what the contract says", async () => {
   const headers = { cookie, ...csrf };
 
   expect((await send("GET", "/auth/session", { headers: { cookie } })).status).toBe(200);
-  expect((await send("GET", "/audit-logs", { headers: { cookie } })).status).toBe(200);
+  const list = () => send("GET", "/audit-logs", { headers: { cookie } });
+  expect(await list()).toMatchObject({ status: 403, code: "MFA_SETUP_REQUIRED" });
   const setUp = { headers, body: { currentPassword: password } };
   const { status, data } = await send("POST", "/auth/mfa/setup", setUp);
   expect(status).toBe(200);
   const code = codeOf(`${data?.secret}`);
   const confirm = () => send("POST", "/auth/mfa/confirm", { headers, body: { code } });
   expect([(await confirm()).status, (await confirm()).status]).toEqual([200, 409]);
+  expect((await list()).status).toBe(200);
   expect((await send("POST", "/auth/logout", { headers })).status).toBe(200);
 
   const started = await logIn({ email: ana.email, password });
@@ -137,11 +151,25 @@ test("without signing in, only the routes that the contract says can be used", a
 });
 
 test("without the CSRF token, only the routes that the contract says can be used", async () => {
-  const { send, cookie } = await openClient();
+  const { send, cookie, turnOnMfa } = await openClient();
+  await turnOnMfa();
 
   for (const { method, path, security } of operations) {
     const { status } = await send(method, path, { headers: { cookie } });
     const needsIt = security?.some((needed) => "csrf" in needed) ?? false;
     expect(status === 403, `${method} ${path} ${status}`).toBe(needsIt);
+  }
+});
+
+test("without the second factor that the role needs, only the routes that the contract says can be used", async () => {
+  const { send, logIn } = await openClient();
+
+  for (const { method, path, ...operation } of operations) {
+    // One of them signs out.
+    const { cookie, data } = await logIn({ email: ana.email, password });
+    const headers = { cookie, "X-CSRF-Token": `${data?.csrfToken}` };
+    const { code } = await send(method, path, { headers });
+    const isRejected = code === "MFA_SETUP_REQUIRED";
+    expect(isRejected, `${method} ${path} ${code}`).toBe(needsMfaIn(operation));
   }
 });

@@ -30,8 +30,9 @@ test("signs in, says who it is, and after signing out the same cookie does not w
   const { status, body, setCookie } = await browser.logIn({ email: "Ana@Ejemplo.test", password });
 
   const csrfToken = expect.stringMatching(/^[\w-]{43}$/);
-  const permissions = expect.arrayContaining(["projects:write", "users:write"]);
-  const answer = { data: { user: { id, ...ana }, permissions, csrfToken }, meta: {} };
+  const permissions = expect.arrayContaining(["projects:read", "assets:read"]);
+  const mfa = { enabled: false, required: false };
+  const answer = { data: { user: { id, ...ana }, permissions, mfa, csrfToken }, meta: {} };
   expect({ status, body }).toEqual({ status: 200, body: answer });
   expect(setCookie?.split("; ").slice(1)).toEqual([
     `Max-Age=${7 * 24 * 60 * 60}`,

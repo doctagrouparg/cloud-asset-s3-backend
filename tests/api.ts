@@ -4,11 +4,11 @@ import type { AddressInfo } from "node:net";
 import type { Router } from "express";
 import { Redis } from "ioredis";
 import { generateSync } from "otplib";
-import { inject, onTestFinished, vi } from "vitest";
+import { expect, inject, onTestFinished, vi } from "vitest";
 import type { Db } from "../src/lib/create-client.js";
 import { createAuthModule } from "../src/modules/auth/index.js";
 import { hashPassword } from "../src/modules/users/passwords.js";
-import type { Role } from "../src/modules/users/roles.js";
+import { needsMfa, type Role } from "../src/modules/users/roles.js";
 import type { Allow } from "../src/shared/access.js";
 import type { ErrorDetail } from "../src/shared/errors/app-error.js";
 import { logger } from "../src/shared/logger.js";
@@ -79,7 +79,7 @@ export const cookieName = "__Host-cloud_asset_s3_session";
 export const mfaCookieName = "__Host-cloud_asset_s3_mfa_session";
 export const password = "una-buena-clave";
 export const passwordHash = await hashPassword(password);
-export const ana = { email: "ana@ejemplo.test", name: "Ana", role: "SUPER_ADMIN" } as const;
+export const ana = { email: "ana@ejemplo.test", name: "Ana", role: "VIEWER" } as const;
 export const eva = { ...ana, email: "eva@ejemplo.test", name: "Eva" };
 
 export const createUser = (db: Db, user: { email: string; name: string; role: Role } = ana) =>
@@ -95,6 +95,7 @@ interface Answer {
     uri?: string;
     recoveryCodes?: string[];
     mfaRequired?: true;
+    mfa?: object;
   } | null;
   error?: { code: string; message: string; requestId: string; details?: ErrorDetail[] };
 }
@@ -145,6 +146,8 @@ export const openBrowser = (url: string, cookies = "", csrfToken?: string) => {
       send("POST", "/auth/password", body, headers),
     setUpMfa: (currentPassword = password) => send("POST", "/auth/mfa/setup", { currentPassword }),
     confirmMfa: (code: string) => send("POST", "/auth/mfa/confirm", { code }),
+    disableMfa: (code: string, currentPassword = password) =>
+      send("POST", "/auth/mfa/disable", { currentPassword, code }),
     verifyMfa: (code: string, headers: Headers = {}) =>
       send("POST", "/auth/mfa/verify", { code }, headers),
     copy: () => openBrowser(url, cookie(), csrfToken),
@@ -153,3 +156,49 @@ export const openBrowser = (url: string, cookies = "", csrfToken?: string) => {
     csrfToken: () => csrfToken,
   };
 };
+
+type Api = Awaited<ReturnType<typeof startApi>>;
+
+// As if that person had turned it on some time ago. Nobody has its codes.
+export const turnOnMfa = (db: Db, userId: string) =>
+  db.orm.public.UserMfa.create({
+    userId,
+    encryptedSecret: "not-used",
+    recoveryCodeHashes: [],
+    enabledAt: new Date(),
+  });
+
+// A browser where that person is already in. If their role needs a second factor, it is turned on
+// later, so that signing in does not ask for the code.
+export async function signIn({ db, url }: Api, email: string = ana.email, headers: Headers = {}) {
+  const user = await db.orm.public.User.where({ email }).first();
+  const { id: userId = "", role = "VIEWER" } = user ?? {};
+  if (needsMfa[role]) await db.orm.public.UserMfa.where({ userId }).deleteAndCount();
+  const browser = openBrowser(url);
+  expect((await browser.logIn({ email, password }, headers)).status).toBe(200);
+  if (needsMfa[role]) await turnOnMfa(db, userId);
+  return browser;
+}
+
+// Somebody who turned on their second factor with their application, and what they need to sign in.
+export async function createUserWithMfa(
+  { db, url, codeOf }: Api,
+  { email, ...user }: { email: string; name: string; role: Role } = ana,
+) {
+  const { id } = await createUser(db, { email, ...user });
+  const browser = openBrowser(url);
+  await browser.logIn({ email, password });
+  const secret = `${(await browser.setUpMfa()).body.data?.secret}`;
+  const { body } = await browser.confirmMfa(codeOf(secret));
+  await browser.logOut();
+
+  // A browser where that person already wrote the password.
+  const open = async () => {
+    const browser = openBrowser(url);
+    const { body } = await browser.logIn({ email, password });
+    expect(body.data).toEqual({ mfaRequired: true });
+    return browser;
+  };
+  const code = (seconds?: number) => codeOf(secret, seconds);
+  return { id, open, code, recoveryCodes: body.data?.recoveryCodes ?? [] };
+}

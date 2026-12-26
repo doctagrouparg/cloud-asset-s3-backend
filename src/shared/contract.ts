@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { ZodOpenApiOperationObject } from "zod-openapi";
-import type { Access } from "./access.js";
+import { type Access, isPermission } from "./access.js";
 import { type ErrorCode, statusOf } from "./errors/app-error.js";
 
 // The body of every error, as the error handler writes it.
@@ -43,7 +43,7 @@ const json = (schema: z.ZodType) => ({ content: { "application/json": { schema }
 // goes the permission, if it asks for one.
 const securityOf = ({ access, change }: Route) => {
   if (access === "public") return [];
-  return [{ session: access === "session" ? [] : [access], ...(change && { csrf: [] }) }];
+  return [{ session: isPermission(access) ? [access] : [], ...(change && { csrf: [] }) }];
 };
 
 // Says what a route receives and what it answers. openapi.json is written with it.
@@ -53,7 +53,8 @@ export const describeRoute = ({ status = 200, ...route }: Route): ZodOpenApiOper
   const codes = new Set<ErrorCode>(route.errors);
   if (params || query || body) codes.add("VALIDATION_ERROR");
   if (access !== "public") codes.add("UNAUTHORIZED");
-  if (access !== "public" && (access !== "session" || change)) codes.add("FORBIDDEN");
+  if (isPermission(access) || (access !== "public" && change)) codes.add("FORBIDDEN");
+  if (access !== "public" && access !== "mfa-pending") codes.add("MFA_SETUP_REQUIRED");
   codes.add("INTERNAL_ERROR");
   // Several codes can have the same status.
   const errors = Array.from(

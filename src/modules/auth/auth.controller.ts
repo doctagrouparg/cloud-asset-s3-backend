@@ -1,11 +1,12 @@
 import type { Request, Response } from "express";
 import { sendData } from "../../shared/responses.js";
-import { permissionsOf, type User } from "../users/index.js";
+import { needsMfa, permissionsOf, type User } from "../users/index.js";
 import type { SessionResponse } from "./allow.js";
 import {
   credentialsSchema,
   idParamsSchema,
   mfaConfirmationSchema,
+  mfaDisablingSchema,
   mfaVerificationSchema,
   ownPasswordSchema,
   passwordChangeSchema,
@@ -31,16 +32,21 @@ const browserOf = (request: Request) => ({
 });
 
 export const createAuthController = ({ service, mfa, csrf }: Needs) => {
-  const describe = (user: User, token: string | undefined): SessionData => ({
+  const describe = (user: User, hasMfa: boolean, token: string | undefined): SessionData => ({
     user,
     permissions: [...permissionsOf[user.role]],
+    mfa: { enabled: hasMfa, required: needsMfa[user.role] },
     csrfToken: csrf.tokenOf(token),
   });
 
-  const sendSession = (response: Response, { token, user }: { token: string; user: User }) => {
+  const sendSession = (
+    response: Response,
+    { token, user }: { token: string; user: User },
+    hasMfa: boolean,
+  ) => {
     // This one only goes in the cookie: the code of a page could read it in the answer.
     sessionCookie.set(response, token, maxAge);
-    sendData(response, describe(user, token));
+    sendData(response, describe(user, hasMfa, token));
   };
 
   const listSessions = async (userId: string, request: Request, response: Response) => {
@@ -54,7 +60,7 @@ export const createAuthController = ({ service, mfa, csrf }: Needs) => {
     logIn: async (request: Request, response: Response) => {
       const credentials = credentialsSchema.parse(request.body);
       const result = await service.logIn(credentials, browserOf(request));
-      if ("token" in result) return sendSession(response, result);
+      if ("token" in result) return sendSession(response, result, false);
       mfaStepCookie.set(response, result.mfaStep, mfaStepAge);
       sendData(response, { mfaRequired: true });
     },
@@ -64,11 +70,12 @@ export const createAuthController = ({ service, mfa, csrf }: Needs) => {
       const step = mfaStepCookie.read(request);
       const session = await service.verifyMfa(code, step, browserOf(request));
       mfaStepCookie.clear(response);
-      sendSession(response, session);
+      sendSession(response, session, true);
     },
 
     getSession: (request: Request, response: SessionResponse) => {
-      sendData(response, describe(response.locals.user, sessionCookie.read(request)));
+      const { user, hasMfa } = response.locals;
+      sendData(response, describe(user, hasMfa, sessionCookie.read(request)));
     },
 
     logOut: async (request: Request, response: SessionResponse) => {
@@ -111,6 +118,16 @@ export const createAuthController = ({ service, mfa, csrf }: Needs) => {
     confirmMfa: async (request: Request, response: SessionResponse) => {
       const { code } = mfaConfirmationSchema.parse(request.body);
       sendData(response, await mfa.confirm(code, response.locals));
+    },
+
+    disableMfa: async (request: Request, response: SessionResponse) => {
+      await mfa.disable(mfaDisablingSchema.parse(request.body), response.locals);
+      sendData(response, null);
+    },
+
+    resetMfaOf: async (request: Request, response: SessionResponse) => {
+      await mfa.reset(idParamsSchema.parse(request.params).id, response.locals);
+      sendData(response, null);
     },
   };
 };

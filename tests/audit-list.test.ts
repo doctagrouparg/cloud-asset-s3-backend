@@ -4,7 +4,7 @@ import type { AuditRecord } from "../src/modules/audit/audit.schemas.js";
 import { createAuditModule, system } from "../src/modules/audit/index.js";
 import type { Role } from "../src/modules/users/roles.js";
 import { withIds } from "../src/shared/logger.js";
-import { createUser, openBrowser, password, startApi } from "./api.js";
+import { createUser, signIn, startApi } from "./api.js";
 import { runSql } from "./database.js";
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -19,8 +19,7 @@ async function startSignedIn(role: Role = "ADMIN") {
   const api = await startApi();
   const email = "persona@ejemplo.test";
   await createUser(api.db, { email, name: "Persona", role });
-  const { logIn, send } = openBrowser(api.url);
-  expect((await logIn({ email, password })).status).toBe(200);
+  const { send } = await signIn(api, email);
   await runSql(api.ownerUrl, 'DELETE FROM "AuditLog"');
 
   const ask = (query: Record<string, string>) =>
