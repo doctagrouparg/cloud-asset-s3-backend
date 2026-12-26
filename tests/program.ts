@@ -13,6 +13,7 @@ export const localEnv = () => ({
   TEMP_DIR: tmpdir(),
   ADMIN_URL: "http://admin.localhost",
   SESSION_SECRET: "local".repeat(8),
+  ENCRYPTION_KEY: "0".repeat(64),
 });
 
 // What every line of the log has.

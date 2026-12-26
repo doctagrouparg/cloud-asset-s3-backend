@@ -35,6 +35,7 @@ const options = () => {
     TEMP_DIR: "/var/tmp",
     ADMIN_URL: "https://admin.ejemplo.test",
     SESSION_SECRET: "develop".repeat(5),
+    ENCRYPTION_KEY: "0".repeat(64),
   };
   const variables = Object.entries(env).flatMap(([key, value]) => ["--env", `${key}=${value}`]);
   return ["--network", `${inject("network")}`, "--volume", "/var/tmp", ...variables];

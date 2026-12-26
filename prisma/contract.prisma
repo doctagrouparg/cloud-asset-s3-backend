@@ -24,6 +24,7 @@ model User {
   createdAt    DateTime          @default(now())
   updatedAt    temporal.UpdatedAt
   sessions     Session[]
+  mfa          UserMfa?
 }
 
 // A browser where a person signed in. Without its row, its cookie does not work.
@@ -37,6 +38,19 @@ model Session {
   userAgent  String?
   createdAt  DateTime
   lastUsedAt DateTime
+}
+
+// The second factor of a person: the codes of 6 digits of an application.
+model UserMfa {
+  id                 Uuid      @id @onCreate(uuid(7))
+  userId             Uuid      @unique
+  user               User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // The codes come from it, so the API has to read it. Without ENCRYPTION_KEY, nobody can.
+  encryptedSecret    String
+  // Each one works once, when there is no application at hand.
+  recoveryCodeHashes String[]
+  // It is not on until a first code confirms that the application has the secret.
+  enabledAt          DateTime?
 }
 
 enum ActorType {
