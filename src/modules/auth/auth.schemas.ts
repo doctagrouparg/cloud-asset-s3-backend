@@ -53,6 +53,10 @@ export const mfaVerificationSchema = z.object({
   }),
 });
 
+export const mfaDisablingSchema = ownPasswordSchema.extend(mfaVerificationSchema.shape);
+
+export type MfaDisabling = z.infer<typeof mfaDisablingSchema>;
+
 export const recoveryCodesSchema = z.object({
   recoveryCodes: z.array(z.string()).meta({
     description:
@@ -64,6 +68,15 @@ export const recoveryCodesSchema = z.object({
 export const sessionSchema = z.object({
   user: userSchema,
   permissions: z.array(permissionSchema).meta({ description: "The ones of the role" }),
+  mfa: z
+    .object({
+      enabled: z.boolean(),
+      required: z.boolean().meta({ description: "If the role needs it" }),
+    })
+    .meta({
+      description:
+        "The second factor. If it is required and not enabled, the person can only turn it on or sign out",
+    }),
   csrfToken: z.string().meta({ description: "It goes in X-CSRF-Token, in every change" }),
 });
 
@@ -122,12 +135,17 @@ export const authPaths = {
   "/auth/session": {
     get: describeRoute({
       summary: "Says who is signed in",
-      access: "session",
+      access: "mfa-pending",
       data: sessionSchema,
     }),
   },
   "/auth/logout": {
-    post: describeRoute({ summary: "Signs out", access: "session", change: true, data: z.null() }),
+    post: describeRoute({
+      summary: "Signs out",
+      access: "mfa-pending",
+      change: true,
+      data: z.null(),
+    }),
   },
   "/auth/password": {
     post: describeRoute({
@@ -176,7 +194,7 @@ export const authPaths = {
   "/auth/mfa/setup": {
     post: describeRoute({
       summary: "Starts to turn on the own second factor. It is not on until it is confirmed",
-      access: "session",
+      access: "mfa-pending",
       change: true,
       body: ownPasswordSchema,
       data: mfaSetupSchema,
@@ -186,11 +204,31 @@ export const authPaths = {
   "/auth/mfa/confirm": {
     post: describeRoute({
       summary: "Turns on the own second factor, with a first code",
-      access: "session",
+      access: "mfa-pending",
       change: true,
       body: mfaConfirmationSchema,
       data: recoveryCodesSchema,
       errors: ["CONFLICT"],
+    }),
+  },
+  "/auth/mfa/disable": {
+    post: describeRoute({
+      summary: "Turns off the own second factor, if the role does not need it",
+      access: "session",
+      change: true,
+      body: mfaDisablingSchema,
+      data: z.null(),
+      errors: ["CONFLICT", "RATE_LIMITED"],
+    }),
+  },
+  "/users/{id}/mfa": {
+    delete: describeRoute({
+      summary: "Turns off the second factor of another person, and closes their sessions",
+      access: "users:write",
+      change: true,
+      params: idParamsSchema,
+      data: z.null(),
+      errors: ["NOT_FOUND", "CONFLICT"],
     }),
   },
 } satisfies ZodOpenApiPathsObject;

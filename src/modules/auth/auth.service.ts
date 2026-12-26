@@ -61,12 +61,9 @@ const limitsAt = (time: Date): Limits => ({
 // It does not say which one is wrong, or if the user is disabled.
 const wrongCredentials = () => new UnauthorizedError("El correo o la contraseña no son correctos");
 
-const startAgain = () => new UnauthorizedError("Hay que volver a ingresar");
+const noSession = () => new UnauthorizedError("Falta ingresar, o la sesión ya terminó");
 
-// For when there are no sessions: it could be because nobody has that ID.
-const checkUser = async (users: UsersService, id: string) => {
-  if (!(await users.exists(id))) throw new NotFoundError("El usuario no existe");
-};
+const startAgain = () => new UnauthorizedError("Hay que volver a ingresar");
 
 // The last thing of signing in, in a transaction.
 async function openSession(
@@ -126,7 +123,7 @@ export const createAuthService = ({
       throw wrongCredentials();
     }
 
-    if ((await mfa.find(user.id))?.enabledAt) return { mfaStep: mfaStep.start(account) };
+    if (await mfa.isOn(user.id)) return { mfaStep: mfaStep.start(account) };
 
     return inTransaction((modules) => openSession(modules, { user, account }, browser, now()));
   },
@@ -134,7 +131,8 @@ export const createAuthService = ({
   // The second part of signing in. The step is the one that logIn() gave.
   async verifyMfa(code: string, step: string | undefined, browser: Browser) {
     const found = await mfaStep.find(step, users.findEnabledAccount);
-    if (!found) throw startAgain();
+    // Without a second factor any more, there is no code to write.
+    if (!found || !(await mfa.isOn(found.user.id))) throw startAgain();
 
     const { user } = found;
     const { ip } = browser;
@@ -157,8 +155,8 @@ export const createAuthService = ({
     return session;
   },
 
-  // Who is using that session. It looks for both each time, so closing the session or disabling the
-  // user counts from the next request.
+  // Who is using that session. It looks for everything each time, so closing the session or disabling
+  // the user counts from the next request.
   async findUser(token = "") {
     const tokenHash = hashOf(token);
     const time = now();
@@ -167,12 +165,14 @@ export const createAuthService = ({
     const isOpen =
       session && session.createdAt > limits.createdAt && session.lastUsedAt > limits.lastUsedAt;
 
-    const user = isOpen && (await users.findEnabled(session.userId));
-    if (!user) throw new UnauthorizedError("Falta ingresar, o la sesión ya terminó");
+    if (!isOpen) throw noSession();
+    const { userId } = session;
+    const [user, hasMfa] = await Promise.all([users.findEnabled(userId), mfa.isOn(userId)]);
+    if (!user) throw noSession();
 
     // Not in each request: that would be one more change in the database for each one.
     if (session.lastUsedAt < before(time, minute)) await sessions.setLastUse(tokenHash, time);
-    return user;
+    return { user, hasMfa };
   },
 
   logOut: (token = "", actor: Actor) =>
@@ -194,7 +194,7 @@ export const createAuthService = ({
       sessions.listOpen(userId, limits, toRange(query)),
       sessions.countOpen(userId, limits),
     ]);
-    if (total === 0) await checkUser(users, userId);
+    if (total === 0) await users.checkExists(userId);
 
     const tokenHash = hashOf(token);
     const list = rows.map(
@@ -228,7 +228,7 @@ export const createAuthService = ({
   closeSessions: (userId: string, actor: Actor) =>
     inTransaction(async ({ sessions, users, audit }) => {
       if (!(await sessions.deleteOpen(userId, limitsAt(now())))) {
-        await checkUser(users, userId);
+        await users.checkExists(userId);
         return;
       }
       await audit.record({

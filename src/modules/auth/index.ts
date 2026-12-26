@@ -6,7 +6,7 @@ import { createUsersModule } from "../users/index.js";
 import { createAllow } from "./allow.js";
 import { createAuthController } from "./auth.controller.js";
 import { createAuthRepository } from "./auth.repository.js";
-import { createAuthRouter, createUserSessionsRouter } from "./auth.routes.js";
+import { createAuthRouter, createUserAuthRouter } from "./auth.routes.js";
 import { createAuthService } from "./auth.service.js";
 import { type CsrfNeeds, createCsrf } from "./csrf.js";
 import { createLoginAttempts } from "./login-attempts.js";
@@ -62,6 +62,7 @@ export const createAuthModule = ({
   });
   const mfa = createMfaService({
     ...modules,
+    attempts,
     encryption,
     codes,
     checkOwnPassword,
@@ -79,7 +80,7 @@ export const createAuthModule = ({
     // What the routes of every module say who can use them with.
     allow,
     router: createAuthRouter({ allow, controller, requireOrigin: csrf.requireOrigin }),
-    userSessionsRouter: createUserSessionsRouter({ allow, controller }),
+    userAuthRouter: createUserAuthRouter({ allow, controller }),
   };
 };
 

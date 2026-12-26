@@ -1,4 +1,4 @@
-import { ConflictError } from "../../shared/errors/app-error.js";
+import { ConflictError, NotFoundError } from "../../shared/errors/app-error.js";
 import { type AuditService, system } from "../audit/index.js";
 import { checkPassword, hashPassword } from "./passwords.js";
 import type { Account, UsersRepository } from "./users.repository.js";
@@ -51,7 +51,12 @@ export const createUsersService = ({ repository, inTransaction }: Needs) => ({
   },
 
   findEnabled: repository.findEnabled,
-  exists: repository.exists,
+
+  // For what is done to a user. When there was nothing to change, it could be because nobody has that ID.
+  async checkExists(id: string) {
+    if (!(await repository.exists(id))) throw new NotFoundError("El usuario no existe");
+  },
+
   setLastLogin: repository.setLastLogin,
 
   setPassword: async (account: Account, password: string) =>

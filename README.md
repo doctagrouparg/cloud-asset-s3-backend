@@ -202,20 +202,24 @@ After 5 attempts that fail in 15 minutes with the same email, or 20 from the sam
 
 ### Second factor
 
-A person can add the codes of 6 digits of an application, like Google Authenticator, to their password:
+It adds the codes of 6 digits of an application, like Google Authenticator, to the password. A `SUPER_ADMIN` and an `ADMIN` need it, because they can change something. For a `VIEWER` it is optional.
 
 | Route                           | What it does                                                                                                        |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | `POST /api/v1/auth/mfa/setup`   | Gives the secret for the application: `secret`, to write it, and `uri`, for the QR code. It needs `currentPassword` |
 | `POST /api/v1/auth/mfa/confirm` | Turns it on, with a first `code` of the application. Answers with the `recoveryCodes`                               |
 | `POST /api/v1/auth/mfa/verify`  | Ends signing in, with a `code` of the application or a recovery one                                                 |
+| `POST /api/v1/auth/mfa/disable` | Turns it off, with `currentPassword` and a `code`. If the role needs it, answers a `409`                            |
+| `DELETE /api/v1/users/{id}/mfa` | Turns off the one of another person, and closes their sessions. It needs `users:write`                              |
+
+Whoever needs it and does not have it signs in with the password, and can only turn it on or sign out. Any other route answers a `403` with the code `MFA_SETUP_REQUIRED`. `GET /auth/session` says so in `mfa`: it is `required` and not `enabled`. It is looked at in each request, so it also counts for whoever changes their role with a session open.
 
 With it on, signing in has two steps:
 
 1. `POST /auth/login` answers `{ "mfaRequired": true }`. There is no session yet: the browser gets another cookie, which only works for the next step and for 5 minutes.
 2. `POST /auth/mfa/verify` opens the session, and answers the same as signing in without a second factor.
 
-If the second step answers a `401`, its `code` says what to do. With `INVALID_CODE` the person writes another code, and with `UNAUTHORIZED` they start again: the 5 minutes passed, or their password changed.
+If the second step answers a `401`, its `code` says what to do. With `INVALID_CODE` the person writes another code, and with `UNAUTHORIZED` they start again: the 5 minutes passed, their password changed, or their second factor was reset.
 
 - It is not on until a code confirms that the application has the secret. Starting again gives another one, and the one before stops working.
 - The code before and the one after are good too, so a phone can have its clock wrong by 30 seconds.
@@ -224,6 +228,10 @@ If the second step answers a `401`, its `code` says what to do. With `INVALID_CO
 - The codes can be written with spaces, with dashes and in lower case.
 - The database has the secret encrypted with `ENCRYPTION_KEY`, which is another one in each environment. Without that key nobody can read it, so if the key is lost or changes, everybody has to turn on their second factor again.
 - Whoever has it on gets a `409` when they turn it on again.
+- Whoever lost their phone and their recovery codes asks a `SUPER_ADMIN` to reset it. They sign in with the password alone, and turn it on again.
+- Nobody can reset their own: with a session that somebody left open, that would be turning it off without a code.
+
+> If the only `SUPER_ADMIN` loses their phone and their recovery codes, there is no way to get in yet. Keep those codes in a safe place, or have two people with that role.
 
 ### Changes from other sites
 
@@ -254,7 +262,7 @@ router.get("/", allow("projects:read"), controller.list);
 router.post("/", allow("projects:write"), controller.create);
 ```
 
-- Besides a permission, it takes `"session"`, for whoever signed in, and `"public"`, for anybody.
+- Besides a permission, it takes `"session"`, for whoever signed in, and `"public"`, for anybody. `"mfa-pending"` is only for what somebody can do before turning on the [second factor](#second-factor) that their role needs.
 - If a route does not start with it, the API does not start, and the error says which one it is.
 - Without the permission, the answer is a `403`. The permission is looked at after the session and before what the client sent.
 - The role is read in each request, so another one counts from the next.

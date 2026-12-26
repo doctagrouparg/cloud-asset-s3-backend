@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, test, vi } from "vitest";
 import type { OpenSession } from "../src/modules/auth/auth.schemas.js";
 import type { Role } from "../src/modules/users/roles.js";
-import { ana, createUser, eva, openBrowser, password, startApi } from "./api.js";
+import { ana, createUser, eva, type openBrowser, signIn, startApi } from "./api.js";
 import { runSql, together } from "./database.js";
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -34,14 +34,10 @@ const isIn = async (browser: Browser) => (await browser.getSession()).status ===
 async function start(role: Role = "ADMIN") {
   const api = await startApi();
   const ids = {
-    ana: (await createUser(api.db)).id,
+    ana: (await createUser(api.db, { ...ana, role: "SUPER_ADMIN" })).id,
     eva: (await createUser(api.db, { ...eva, role })).id,
   };
-  const logIn = async ({ email }: { email: string } = ana, headers = {}) => {
-    const browser = openBrowser(api.url);
-    expect((await browser.logIn({ email, password }, headers)).status).toBe(200);
-    return browser;
-  };
+  const logIn = ({ email }: { email: string } = ana, headers = {}) => signIn(api, email, headers);
   // What was done after everybody signed in.
   const records = async () => {
     const all = await api.db.orm.public.AuditLog.orderBy((it) => it.createdAt.asc()).all();

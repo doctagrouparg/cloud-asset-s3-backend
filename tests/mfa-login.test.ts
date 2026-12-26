@@ -4,6 +4,7 @@ import {
   ana,
   cookieName,
   createUser,
+  createUserWithMfa,
   eva,
   mfaCookieName,
   openBrowser,
@@ -30,25 +31,8 @@ const recordsOf = (db: Db) =>
 async function start() {
   const api = await startApi();
 
-  const register = async ({ email, ...user }: typeof ana | typeof eva = ana) => {
-    const { id } = await createUser(api.db, { email, ...user });
-    const browser = openBrowser(api.url);
-    await browser.logIn({ email, password });
-    const secret = `${(await browser.setUpMfa()).body.data?.secret}`;
-    const { body } = await browser.confirmMfa(api.codeOf(secret));
-    await browser.logOut();
-
-    // A browser where that person already wrote the password.
-    const open = async () => {
-      const browser = openBrowser(api.url);
-      expect(await browser.logIn({ email, password })).toMatchObject(askedForCode);
-      return browser;
-    };
-    const code = (seconds?: number) => api.codeOf(secret, seconds);
-    return { id, open, code, recoveryCodes: body.data?.recoveryCodes ?? [] };
-  };
-
-  const person = await register();
+  const register = (user: typeof eva) => createUserWithMfa(api, user);
+  const person = await createUserWithMfa(api);
   api.wait({ minutes: 10 });
   return { ...api, ...person, register };
 }

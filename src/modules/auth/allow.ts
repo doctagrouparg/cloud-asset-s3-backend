@@ -1,7 +1,7 @@
 import type { Request, Response } from "express";
-import { type Allow, allowAnybody, declareAccess } from "../../shared/access.js";
-import { ForbiddenError } from "../../shared/errors/app-error.js";
-import { permissionsOf } from "../users/index.js";
+import { type Allow, allowAnybody, declareAccess, isPermission } from "../../shared/access.js";
+import { ForbiddenError, MfaSetupRequiredError } from "../../shared/errors/app-error.js";
+import { needsMfa, permissionsOf } from "../users/index.js";
 import type { AuthService } from "./auth.service.js";
 import { sessionCookie } from "./cookies.js";
 import type { Csrf } from "./csrf.js";
@@ -22,11 +22,14 @@ export const createAllow =
       // Before looking for the session, which writes when it was used.
       if (token && !readOnly.includes(request.method)) csrf.check(request, token);
       // Its role is read each time too, so changing it counts from the next request.
-      const user = await service.findUser(token);
-      if (access !== "session" && !permissionsOf[user.role].includes(access)) {
+      const { user, hasMfa } = await service.findUser(token);
+      if (access !== "mfa-pending" && needsMfa[user.role] && !hasMfa) {
+        throw new MfaSetupRequiredError();
+      }
+      if (isPermission(access) && !permissionsOf[user.role].includes(access)) {
         throw new ForbiddenError(`Falta el permiso ${access}`);
       }
-      const who: Who = { user, actor: actorOf(user, request.ip) };
+      const who: Who = { user, actor: actorOf(user, request.ip), hasMfa };
       Object.assign(response.locals, who);
       next();
     });

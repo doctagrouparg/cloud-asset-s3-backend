@@ -4,7 +4,7 @@ import { type Role, roles } from "../src/modules/users/roles.js";
 import { allowAnybody, routesOf } from "../src/shared/access.js";
 import { type Permission, permissionSchema } from "../src/shared/permissions.js";
 import { sendData } from "../src/shared/responses.js";
-import { createApp, createUser, openBrowser, password, startApi } from "./api.js";
+import { createApp, createUser, openBrowser, signIn, startApi } from "./api.js";
 import { localEnv, start } from "./program.js";
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -72,21 +72,13 @@ async function startWithRoutes() {
     },
   });
   // Signs in as somebody new, with that role.
-  const signIn = async (role: Role) => {
+  const signInAs = async (role: Role) => {
     const email = `${role.toLowerCase()}@ejemplo.test`;
     const { id } = await createUser(api.db, { email, name: role, role });
-    const browser = openBrowser(api.url);
-    const { status, body } = await browser.logIn({ email, password });
-    expect(status).toBe(200);
-    return {
-      ...browser,
-      ...actionsIn(browser),
-      id,
-      email,
-      permissions: body.data?.permissions,
-    };
+    const browser = await signIn(api, email);
+    return { ...browser, ...actionsIn(browser), id, email };
   };
-  return { ...api, signIn, changed };
+  return { ...api, signInAs, changed };
 }
 
 const actionsIn = ({ send }: ReturnType<typeof openBrowser>) => ({
@@ -107,11 +99,11 @@ const forbidden = (permission: Permission) => ({
 });
 
 test("each role can do what its column of the table says, and nothing else", async () => {
-  const { signIn } = await startWithRoutes();
+  const { signInAs } = await startWithRoutes();
   expect(matrix.flatMap(([, needed]) => needed).sort()).toEqual([...permissions].sort());
 
   for (const role of roles) {
-    const { read, getSession, permissions: allowed } = await signIn(role);
+    const { read, getSession } = await signInAs(role);
 
     const expected = matrix.flatMap(([, needed, who]) => (who.includes(role) ? needed : []));
     for (const [action, needed, who] of matrix) {
@@ -123,15 +115,15 @@ test("each role can do what its column of the table says, and nothing else", asy
       }
     }
     // The dashboard decides what to show with this, so it is the same.
+    const allowed = (await getSession()).body.data?.permissions;
     expect(allowed?.toSorted()).toEqual(expected.sort());
-    expect((await getSession()).body.data?.permissions).toEqual(allowed);
   }
 });
 
 test("a VIEWER that calls a route directly changes nothing, and an ADMIN does", async () => {
-  const { signIn, changed } = await startWithRoutes();
-  const viewer = await signIn("VIEWER");
-  const admin = await signIn("ADMIN");
+  const { signInAs, changed } = await startWithRoutes();
+  const viewer = await signInAs("VIEWER");
+  const admin = await signInAs("ADMIN");
 
   expect(await viewer.change("projects:write")).toMatchObject(forbidden("projects:write"));
   expect(changed).not.toHaveBeenCalled();
@@ -141,8 +133,8 @@ test("a VIEWER that calls a route directly changes nothing, and an ADMIN does", 
 });
 
 test("another role counts from the next request, with the session that was open", async () => {
-  const { db, signIn } = await startWithRoutes();
-  const { id, change, getSession } = await signIn("ADMIN");
+  const { db, signInAs } = await startWithRoutes();
+  const { id, change, getSession } = await signInAs("ADMIN");
   const setRole = (role: Role) => db.orm.public.User.where({ id }).updateAndCount({ role });
   expect(await change("projects:write")).toMatchObject({ status: 200 });
 
@@ -155,8 +147,8 @@ test("another role counts from the next request, with the session that was open"
 });
 
 test("without a session, or without the CSRF token, the permission is not even looked at", async () => {
-  const { url, signIn, changed } = await startWithRoutes();
-  const admin = await signIn("ADMIN");
+  const { url, signInAs, changed } = await startWithRoutes();
+  const admin = await signInAs("ADMIN");
 
   for (const permission of ["projects:write", "users:write"] as const) {
     expect(await actionsIn(openBrowser(url)).change(permission)).toMatchObject({
