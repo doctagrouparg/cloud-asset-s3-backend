@@ -22,7 +22,8 @@ export type Action =
   | "user.login_failed"
   | "user.logged_out"
   | "user.password_changed"
-  | "user.password_change_failed";
+  | "user.password_change_failed"
+  | "user.sessions_closed";
 
 type Value = string | number | boolean | null | Value[];
 

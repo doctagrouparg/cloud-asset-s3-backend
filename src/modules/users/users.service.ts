@@ -43,6 +43,7 @@ export const createUsersService = ({ repository, inTransaction }: Needs) => ({
   },
 
   findEnabled: repository.findEnabled,
+  exists: repository.exists,
   setLastLogin: repository.setLastLogin,
 
   setPassword: async (account: Account, password: string) =>

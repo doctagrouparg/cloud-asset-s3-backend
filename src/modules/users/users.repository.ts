@@ -34,6 +34,9 @@ export const createUsersRepository = (db: Db) => ({
   findEnabled: (id: string): Promise<User | null> =>
     db.orm.public.User.where({ id, enabled: true }).select("id", "email", "name", "role").first(),
 
+  exists: async (id: string) =>
+    Boolean(await db.orm.public.User.where({ id }).select("id").first()),
+
   // The next two do nothing if the password is not the one that was checked: another request could
   // have just changed it.
   setLastLogin: ({ id, passwordHash }: Account, lastLoginAt: Date) =>

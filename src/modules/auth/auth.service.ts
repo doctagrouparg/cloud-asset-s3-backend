@@ -1,9 +1,14 @@
 import { hash, randomBytes } from "node:crypto";
-import { UnauthorizedError, ValidationError } from "../../shared/errors/app-error.js";
+import {
+  NotFoundError,
+  UnauthorizedError,
+  ValidationError,
+} from "../../shared/errors/app-error.js";
+import { type PageQuery, toPageMeta, toRange } from "../../shared/pages.js";
 import type { Actor, AuditService } from "../audit/index.js";
 import type { User, UsersService } from "../users/index.js";
-import type { AuthRepository } from "./auth.repository.js";
-import type { Credentials, PasswordChange } from "./auth.schemas.js";
+import type { AuthRepository, Limits } from "./auth.repository.js";
+import type { Credentials, OpenSession, PasswordChange } from "./auth.schemas.js";
 import type { LoginAttempts } from "./login-attempts.js";
 
 const minute = 60_000;
@@ -23,7 +28,7 @@ interface Needs extends Modules {
   attempts: LoginAttempts;
   now: () => Date;
   // Runs it with the ones of one transaction: everything changes, or nothing.
-  inTransaction: (run: (modules: Modules) => Promise<void>) => Promise<void>;
+  inTransaction: <Result>(run: (modules: Modules) => Promise<Result>) => Promise<Result>;
 }
 
 // Where the person signs in from.
@@ -45,11 +50,21 @@ const hashOf = (token: string) => hash("sha256", token, "base64url");
 
 const before = (time: Date, ms: number) => new Date(time.getTime() - ms);
 
+const limitsAt = (time: Date): Limits => ({
+  createdAt: before(time, maxAge),
+  lastUsedAt: before(time, maxIdle),
+});
+
 // It does not say which one is wrong, or if the user is disabled.
 const wrongCredentials = () => new UnauthorizedError("El correo o la contraseña no son correctos");
 
 const wrongPassword = () =>
   new ValidationError([{ field: "currentPassword", message: "No es tu contraseña actual" }]);
+
+// For when there are no sessions: it could be because nobody has that ID.
+const checkUser = async (users: UsersService, id: string) => {
+  if (!(await users.exists(id))) throw new NotFoundError("El usuario no existe");
+};
 
 // Who the audit log says that it was.
 export const actorOf = ({ id, email }: { id: string; email: string }, ip?: string): Actor => ({
@@ -89,10 +104,7 @@ export const createAuthService = ({
     await inTransaction(async ({ sessions, users, audit }) => {
       // The password changed after it was checked. That closed every session, and this would be one more.
       if (!(await users.setLastLogin(account, time))) throw wrongCredentials();
-      await sessions.deleteOld(user.id, {
-        createdAt: before(time, maxAge),
-        lastUsedAt: before(time, maxIdle),
-      });
+      await sessions.deleteOld(user.id, limitsAt(time));
       if (oldToken) await sessions.delete(hashOf(oldToken));
       await sessions.create({
         ...browser,
@@ -116,11 +128,10 @@ export const createAuthService = ({
   async findUser(token = "") {
     const tokenHash = hashOf(token);
     const time = now();
+    const limits = limitsAt(time);
     const session = await sessions.find(tokenHash);
     const isOpen =
-      session &&
-      session.createdAt > before(time, maxAge) &&
-      session.lastUsedAt > before(time, maxIdle);
+      session && session.createdAt > limits.createdAt && session.lastUsedAt > limits.lastUsedAt;
 
     const user = isOpen && (await users.findEnabled(session.userId));
     if (!user) throw new UnauthorizedError("Falta ingresar, o la sesión ya terminó");
@@ -138,6 +149,58 @@ export const createAuthService = ({
         actor,
         action: "user.logged_out",
         resourceId: actor.id,
+        projectId: null,
+      });
+    }),
+
+  // The open ones of that person. The token is the one of who asks, to say which one it is.
+  async listSessions(userId: string, token = "", query: PageQuery) {
+    const limits = limitsAt(now());
+    const [rows, total] = await Promise.all([
+      sessions.listOpen(userId, limits, toRange(query)),
+      sessions.countOpen(userId, limits),
+    ]);
+    if (total === 0) await checkUser(users, userId);
+
+    const tokenHash = hashOf(token);
+    const list = rows.map(
+      ({ tokenHash: itsHash, createdAt, lastUsedAt, ...session }): OpenSession => ({
+        ...session,
+        createdAt: createdAt.toISOString(),
+        lastUsedAt: lastUsedAt.toISOString(),
+        current: itsHash === tokenHash,
+      }),
+    );
+    return { sessions: list, meta: toPageMeta(total, query) };
+  },
+
+  // One of the own ones. It says if it was the one in use: that is the same as signing out.
+  closeSession: (id: string, token = "", { user, actor }: Who) =>
+    inTransaction(async ({ sessions, audit }) => {
+      const closed = await sessions.deleteOneOpen(user.id, id, limitsAt(now()));
+      // Also if it is of somebody else: the answer cannot say that it exists.
+      if (!closed) throw new NotFoundError("La sesión no existe, o ya terminó");
+      const wasCurrent = closed.tokenHash === hashOf(token);
+      await audit.record({
+        actor,
+        action: wasCurrent ? "user.logged_out" : "user.sessions_closed",
+        resourceId: user.id,
+        projectId: null,
+      });
+      return wasCurrent;
+    }),
+
+  // All the ones of that person, who has to sign in again.
+  closeSessions: (userId: string, actor: Actor) =>
+    inTransaction(async ({ sessions, users, audit }) => {
+      if (!(await sessions.deleteOpen(userId, limitsAt(now())))) {
+        await checkUser(users, userId);
+        return;
+      }
+      await audit.record({
+        actor,
+        action: "user.sessions_closed",
+        resourceId: userId,
         projectId: null,
       });
     }),

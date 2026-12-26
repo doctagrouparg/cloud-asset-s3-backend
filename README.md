@@ -168,12 +168,16 @@ It asks for the name and, twice, for the password, which is not shown. The passw
 
 A person signs in to the dashboard with an email and a password, and the browser gets a cookie:
 
-| Route                        | What it does                                                           |
-| ---------------------------- | ---------------------------------------------------------------------- |
-| `POST /api/v1/auth/login`    | Signs in, with an `email` and a `password`                             |
-| `GET /api/v1/auth/session`   | Says who is signed in, and what they can do                            |
-| `POST /api/v1/auth/logout`   | Signs out                                                              |
-| `POST /api/v1/auth/password` | Changes the own password, with a `currentPassword` and a `newPassword` |
+| Route                                | What it does                                                           |
+| ------------------------------------ | ---------------------------------------------------------------------- |
+| `POST /api/v1/auth/login`            | Signs in, with an `email` and a `password`                             |
+| `GET /api/v1/auth/session`           | Says who is signed in, and what they can do                            |
+| `POST /api/v1/auth/logout`           | Signs out                                                              |
+| `POST /api/v1/auth/password`         | Changes the own password, with a `currentPassword` and a `newPassword` |
+| `GET /api/v1/auth/sessions`          | Lists the own open sessions                                            |
+| `DELETE /api/v1/auth/sessions/{id}`  | Closes one of them                                                     |
+| `GET /api/v1/users/{id}/sessions`    | Lists the open ones of another person. It needs `users:read`           |
+| `DELETE /api/v1/users/{id}/sessions` | Closes all of them. It needs `users:write`                             |
 
 - A session ends after 8 hours without being used, and 7 days after signing in at most. `src/modules/auth/auth.service.ts` has both times.
 - The sessions are in PostgreSQL, and each request looks for its own. So signing out, or disabling a user, counts from the next one.
@@ -182,6 +186,8 @@ A person signs in to the dashboard with an email and a password, and the browser
 - An email that nobody has, a wrong password and a disabled user get the same `401`, in the same time.
 - Changing the password closes every session of that person, also the one that asks for it. Whoever was signing in with the old one at that moment does not get in either.
 - A session keeps the IP address and the browser that it was opened from. The address is the one that Nginx says in `X-Forwarded-For`, as in `nginx.conf`.
+- The lists say that of each one, when it was opened and used, and which one is asking, in `current`. The `id` is not the token: it only serves to close it.
+- Closing the one in use is the same as signing out. The `id` of a session of another person gets a `404`, as if it did not exist.
 
 ### Too many attempts
 
@@ -304,19 +310,29 @@ Every route starts with `/api/v1`, and every answer has one of these two shapes:
 - Every answer has `Cache-Control: no-store`, so that the browser does not keep a copy of it.
 - Only `VALIDATION_ERROR` has `details`. If the body is missing or cannot be read, `field` is `body`.
 
-| In a route                    | Use                                                                             |
-| ----------------------------- | ------------------------------------------------------------------------------- |
-| To say who can use it         | `allow()`, before anything else. See [Permissions](#permissions)                |
-| To answer                     | `sendData()`, from `src/shared/responses.ts`                                    |
-| To answer a list              | `src/shared/cursor.ts`, if it [grows without end](#lists-that-grow-without-end) |
-| To check what the client sent | `schema.parse()`. What is not valid gets a `400`                                |
-| To reject a request           | `throw` one of the errors of `src/shared/errors/app-error.ts`                   |
+| In a route                    | Use                                                                                                      |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------- |
+| To say who can use it         | `allow()`, before anything else. See [Permissions](#permissions)                                         |
+| To answer                     | `sendData()`, from `src/shared/responses.ts`                                                             |
+| To answer a list              | `src/shared/pages.ts`, or `src/shared/cursor.ts` if it [grows without end](#lists-that-grow-without-end) |
+| To check what the client sent | `schema.parse()`. What is not valid gets a `400`                                                         |
+| To reject a request           | `throw` one of the errors of `src/shared/errors/app-error.ts`                                            |
 
 Any other error gets a `500` that does not say what happened: the log does. To check something that the client did not send, like the answer of another service, use `safeParse()`. With `parse()`, the client would get a `400` for a mistake that is not its own.
 
+### Lists
+
+They are given in pages. `page` says which one, from 1 on, and `pageSize` how many go in each one: 20 if it is missing, and 100 at most. `meta` says how many rows and how many pages there are, in `total` and `totalPages`. After the last page, the list is empty.
+
+`src/modules/auth/` shows how to make one, with the sessions:
+
+1. In its schemas, `...pageQuery` goes with the filters, and `pageMetaSchema` in the `meta` of `describeRoute()`.
+2. The service gives `toRange()` to the repository, and `toPageMeta()` makes the `meta`.
+3. The repository also sorts by `id`. Without it, two rows with the same date could change places, and one of them would be missing from the pages.
+
 ### Lists that grow without end
 
-They are given in pages, from the newest to the oldest, and nobody counts how many there are. `limit` says how many go in a page: 50 if it is missing, and 100 at most. `meta.nextCursor` is what to send in `cursor` to get the next page. The last one does not have it. New rows do not move the ones of the next pages.
+These also go in pages, from the newest to the oldest, but nobody counts how many there are. `limit` says how many go in a page: 50 if it is missing, and 100 at most. `meta.nextCursor` is what to send in `cursor` to get the next page. The last one does not have it. New rows do not move the ones of the next pages.
 
 `src/modules/audit/` shows how to make one:
 

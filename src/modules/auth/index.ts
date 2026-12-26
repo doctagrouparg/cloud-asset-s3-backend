@@ -5,7 +5,7 @@ import { createUsersModule } from "../users/index.js";
 import { createAllow } from "./allow.js";
 import { createAuthController } from "./auth.controller.js";
 import { createAuthRepository } from "./auth.repository.js";
-import { createAuthRouter } from "./auth.routes.js";
+import { createAuthRouter, createUserSessionsRouter } from "./auth.routes.js";
 import { createAuthService } from "./auth.service.js";
 import { type CsrfNeeds, createCsrf } from "./csrf.js";
 import { createLoginAttempts } from "./login-attempts.js";
@@ -33,15 +33,13 @@ export const createAuthModule = ({ db, redis, now = () => new Date(), ...rest }:
   });
 
   const allow = createAllow(service, csrf);
+  const controller = createAuthController(service, csrf);
 
   return {
     // What the routes of every module say who can use them with.
     allow,
-    router: createAuthRouter({
-      allow,
-      controller: createAuthController(service, csrf),
-      requireOrigin: csrf.requireOrigin,
-    }),
+    router: createAuthRouter({ allow, controller, requireOrigin: csrf.requireOrigin }),
+    userSessionsRouter: createUserSessionsRouter({ allow, controller }),
   };
 };
 

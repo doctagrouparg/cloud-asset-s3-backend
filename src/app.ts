@@ -17,6 +17,7 @@ export const createRoutes = (needs: AuthNeeds) => {
   const auth = createAuthModule(needs);
 
   routes.use("/auth", auth.router);
+  routes.use("/users", auth.userSessionsRouter);
   routes.use("/audit-logs", createAuditModule(needs).createRouter(auth.allow));
 
   return routes;

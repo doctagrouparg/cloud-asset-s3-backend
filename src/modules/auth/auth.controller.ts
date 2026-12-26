@@ -2,7 +2,13 @@ import type { Request, Response } from "express";
 import { sendData } from "../../shared/responses.js";
 import { permissionsOf, type User } from "../users/index.js";
 import type { SessionResponse } from "./allow.js";
-import { credentialsSchema, passwordChangeSchema, type SessionData } from "./auth.schemas.js";
+import {
+  credentialsSchema,
+  idParamsSchema,
+  passwordChangeSchema,
+  type SessionData,
+  sessionsQuerySchema,
+} from "./auth.schemas.js";
 import { type AuthService, maxAge } from "./auth.service.js";
 import type { Csrf } from "./csrf.js";
 import { clearSessionCookie, readSessionCookie, setSessionCookie } from "./session-cookie.js";
@@ -13,6 +19,13 @@ export const createAuthController = (service: AuthService, csrf: Csrf) => {
     permissions: [...permissionsOf[user.role]],
     csrfToken: csrf.tokenOf(token),
   });
+
+  const listSessions = async (userId: string, request: Request, response: Response) => {
+    const query = sessionsQuerySchema.parse(request.query);
+    const token = readSessionCookie(request);
+    const { sessions, meta } = await service.listSessions(userId, token, query);
+    sendData(response, sessions, meta);
+  };
 
   return {
     logIn: async (request: Request, response: Response) => {
@@ -39,6 +52,26 @@ export const createAuthController = (service: AuthService, csrf: Csrf) => {
     changePassword: async (request: Request, response: SessionResponse) => {
       await service.changePassword(passwordChangeSchema.parse(request.body), response.locals);
       clearSessionCookie(response);
+      sendData(response, null);
+    },
+
+    listOwnSessions: (request: Request, response: SessionResponse) =>
+      listSessions(response.locals.user.id, request, response),
+
+    closeOwnSession: async (request: Request, response: SessionResponse) => {
+      const { id } = idParamsSchema.parse(request.params);
+      const token = readSessionCookie(request);
+      const wasCurrent = await service.closeSession(id, token, response.locals);
+      if (wasCurrent) clearSessionCookie(response);
+      sendData(response, null);
+    },
+
+    listSessionsOf: (request: Request, response: Response) =>
+      listSessions(idParamsSchema.parse(request.params).id, request, response),
+
+    closeSessionsOf: async (request: Request, response: SessionResponse) => {
+      const { id } = idParamsSchema.parse(request.params);
+      await service.closeSessions(id, response.locals.actor);
       sendData(response, null);
     },
   };
