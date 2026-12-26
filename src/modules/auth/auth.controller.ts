@@ -2,7 +2,7 @@ import type { Request, Response } from "express";
 import { sendData } from "../../shared/responses.js";
 import { permissionsOf, type User } from "../users/index.js";
 import type { SessionResponse } from "./allow.js";
-import { credentialsSchema, type SessionData } from "./auth.schemas.js";
+import { credentialsSchema, passwordChangeSchema, type SessionData } from "./auth.schemas.js";
 import { type AuthService, maxAge } from "./auth.service.js";
 import type { Csrf } from "./csrf.js";
 import { clearSessionCookie, readSessionCookie, setSessionCookie } from "./session-cookie.js";
@@ -32,6 +32,12 @@ export const createAuthController = (service: AuthService, csrf: Csrf) => {
 
     logOut: async (request: Request, response: SessionResponse) => {
       await service.logOut(readSessionCookie(request), response.locals.actor);
+      clearSessionCookie(response);
+      sendData(response, null);
+    },
+
+    changePassword: async (request: Request, response: SessionResponse) => {
+      await service.changePassword(passwordChangeSchema.parse(request.body), response.locals);
       clearSessionCookie(response);
       sendData(response, null);
     },

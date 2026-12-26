@@ -47,10 +47,10 @@ const counterOf = (kind: string, value: string) =>
   `login-attempts:${kind}:${hash("sha256", value, "base64url")}`;
 
 export const createLoginAttempts = (redis: Redis, now: () => Date) => ({
-  // Runs "check", which says who it is or null. If too many failed before, it does not even run.
-  async limit<Result>(
+  // Runs "check", which failed if "user" is null. If too many failed before, it does not even run.
+  async limit<Result extends { user: unknown }>(
     { email, ip }: { email: string; ip: string | undefined },
-    check: () => Promise<Result | null>,
+    check: () => Promise<Result>,
   ) {
     // Redis would count it later, when it is back, and nobody is going to check this one.
     if (redis.status !== "ready") throw new Error("Redis is not ready: nobody can sign in");
@@ -75,7 +75,7 @@ export const createLoginAttempts = (redis: Redis, now: () => Date) => ({
 
       const result = await check();
       // The one of the address only forgets this one. If not, whoever has an account could empty it.
-      if (result) await redis.multi().del(byEmail).zrem(byNetwork, id).exec();
+      if (result.user) await redis.multi().del(byEmail).zrem(byNetwork, id).exec();
       return result;
     } catch (error) {
       // Nobody checked it, so it did not fail. If Redis is stuck, it does everything later and in

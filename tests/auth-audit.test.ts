@@ -1,7 +1,7 @@
 import { expect, test, vi } from "vitest";
 import type { Db } from "../src/lib/create-client.js";
 import { ana, createUser, eva, openBrowser, password, passwordHash, startApi } from "./api.js";
-import { runSql } from "./database.js";
+import { runSql, together } from "./database.js";
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -85,20 +85,11 @@ test("closing the same session twice at once leaves one record", async () => {
   await createUser(db);
   const browser = openBrowser(url);
   await browser.logIn();
-  const waiting = `SELECT 1 FROM pg_locks JOIN pg_database ON pg_database.oid = database
-    WHERE datname = current_database() AND NOT granted`;
 
-  const { closed } = await db.transaction(async (tx) => {
-    const lock = tx.raw.sql`LOCK TABLE "Session" IN SHARE ROW EXCLUSIVE MODE`;
-    await tx.execute(lock.affectedCount().build());
-    const closed = Promise.all([browser.copy().logOut(), browser.copy().logOut()]);
-    // Both have already found the session, and are about to delete it.
-    const areWaiting = async () => expect(await runSql(ownerUrl, waiting)).toHaveLength(2);
-    await vi.waitFor(areWaiting, { timeout: 10_000 });
-    return { closed };
-  });
+  const logOut = () => browser.copy().logOut();
+  const closed = await together(ownerUrl, "Session", [logOut, logOut]);
 
-  expect((await closed).map(({ status }) => status)).toEqual([200, 200]);
+  expect(closed.map(({ status }) => status)).toEqual([200, 200]);
   const actions = (await recordsOf(db)).map(({ action }) => action);
   expect(actions).toEqual(["user.logged_in", "user.logged_out"]);
 });
@@ -121,7 +112,7 @@ test("without its record, nobody signs in or out", async () => {
   expect((await db.orm.public.User.where({ id }).first())?.lastLoginAt).toBeNull();
 });
 
-test("a sign in or out that fails at the end leaves no record", async () => {
+test("what fails at the end leaves no record", async () => {
   const { db, url, ownerUrl } = await startApi();
   await createUser(db);
   const browser = openBrowser(url);
@@ -137,6 +128,8 @@ test("a sign in or out that fails at the end leaves no record", async () => {
 
   expect(await browser.logOut()).toMatchObject({ status: 500 });
   expect(await openBrowser(url).logIn()).toMatchObject({ status: 500 });
+  const change = { currentPassword: password, newPassword: "otra-clave-larga" };
+  expect(await browser.changePassword(change)).toMatchObject({ status: 500 });
 
   expect(before).toHaveLength(1);
   expect(await recordsOf(db)).toEqual(before);

@@ -1,9 +1,9 @@
 import { hash, randomBytes } from "node:crypto";
-import { UnauthorizedError } from "../../shared/errors/app-error.js";
+import { UnauthorizedError, ValidationError } from "../../shared/errors/app-error.js";
 import type { Actor, AuditService } from "../audit/index.js";
-import type { UsersService } from "../users/index.js";
+import type { User, UsersService } from "../users/index.js";
 import type { AuthRepository } from "./auth.repository.js";
-import type { Credentials } from "./auth.schemas.js";
+import type { Credentials, PasswordChange } from "./auth.schemas.js";
 import type { LoginAttempts } from "./login-attempts.js";
 
 const minute = 60_000;
@@ -34,10 +34,22 @@ interface Browser {
   token: string | undefined;
 }
 
+// Who is signed in, as allow() leaves it.
+interface Who {
+  user: User;
+  actor: Actor;
+}
+
 // The token is long and random, so it does not need a slow hash like the ones of the passwords.
 const hashOf = (token: string) => hash("sha256", token, "base64url");
 
 const before = (time: Date, ms: number) => new Date(time.getTime() - ms);
+
+// It does not say which one is wrong, or if the user is disabled.
+const wrongCredentials = () => new UnauthorizedError("El correo o la contraseña no son correctos");
+
+const wrongPassword = () =>
+  new ValidationError([{ field: "currentPassword", message: "No es tu contraseña actual" }]);
 
 // Who the audit log says that it was.
 export const actorOf = ({ id, email }: { id: string; email: string }, ip?: string): Actor => ({
@@ -58,28 +70,25 @@ export const createAuthService = ({
   async logIn(credentials: Credentials, { token: oldToken, ...browser }: Browser) {
     const { email } = credentials;
     const { ip } = browser;
-    let userId: string | undefined;
-    const user = await attempts.limit({ email, ip }, async () => {
-      const found = await users.findByPassword(credentials);
-      userId = found.userId;
-      return found.user;
-    });
+    const { user, account } = await attempts.limit({ email, ip }, () =>
+      users.findByPassword(credentials),
+    );
     if (!user) {
       await audit.record({
         // The email is only saved if somebody has it. If not, it could be anything.
-        actor: userId ? actorOf({ id: userId, email }, ip) : { type: "USER", ip },
+        actor: account ? actorOf({ id: account.id, email }, ip) : { type: "USER", ip },
         action: "user.login_failed",
-        resourceId: userId,
+        resourceId: account?.id,
         projectId: null,
       });
-      // It does not say which one is wrong, or if the user is disabled.
-      throw new UnauthorizedError("El correo o la contraseña no son correctos");
+      throw wrongCredentials();
     }
 
     const token = randomBytes(32).toString("base64url");
     const time = now();
     await inTransaction(async ({ sessions, users, audit }) => {
-      await users.setLastLogin(user.id, time);
+      // The password changed after it was checked. That closed every session, and this would be one more.
+      if (!(await users.setLastLogin(account, time))) throw wrongCredentials();
       await sessions.deleteOld(user.id, {
         createdAt: before(time, maxAge),
         lastUsedAt: before(time, maxIdle),
@@ -132,6 +141,26 @@ export const createAuthService = ({
         projectId: null,
       });
     }),
+
+  // It closes every session of that person, also the one that asks for it: whoever else was in is out.
+  async changePassword({ currentPassword, newPassword }: PasswordChange, { user, actor }: Who) {
+    const { email } = user;
+    const entry = { actor, resourceId: user.id, projectId: null };
+    const checked = await attempts.limit({ email, ip: actor.ip }, () =>
+      users.findByPassword({ email, password: currentPassword }),
+    );
+    if (!checked.user) {
+      await audit.record({ ...entry, action: "user.password_change_failed" });
+      throw wrongPassword();
+    }
+
+    await inTransaction(async ({ sessions, users, audit }) => {
+      // Another change arrived first, and the current one is not that one any more.
+      if (!(await users.setPassword(checked.account, newPassword))) throw wrongPassword();
+      await sessions.deleteAll(user.id);
+      await audit.record({ ...entry, action: "user.password_changed" });
+    });
+  },
 });
 
 export type AuthService = ReturnType<typeof createAuthService>;

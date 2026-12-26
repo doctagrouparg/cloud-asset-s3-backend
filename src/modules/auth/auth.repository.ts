@@ -24,6 +24,8 @@ export const createAuthRepository = (db: Db) => ({
 
   delete: (tokenHash: string) => db.orm.public.Session.where({ tokenHash }).deleteAndCount(),
 
+  deleteAll: (userId: string) => db.orm.public.Session.where({ userId }).deleteAndCount(),
+
   deleteOld: (userId: string, { createdAt, lastUsedAt }: { createdAt: Date; lastUsedAt: Date }) =>
     db.orm.public.Session.where({ userId })
       .where((session) => or(session.createdAt.lte(createdAt), session.lastUsedAt.lte(lastUsedAt)))

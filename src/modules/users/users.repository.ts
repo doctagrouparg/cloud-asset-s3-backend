@@ -7,6 +7,12 @@ interface NewSuperAdmin {
   passwordHash: string;
 }
 
+// Who has an email, and the password that they had when it was checked.
+export interface Account {
+  id: string;
+  passwordHash: string;
+}
+
 export const createUsersRepository = (db: Db) => ({
   // If there is already one, it changes nothing and returns null.
   async createFirstSuperAdmin(data: NewSuperAdmin): Promise<User | null> {
@@ -22,15 +28,19 @@ export const createUsersRepository = (db: Db) => ({
     });
   },
 
-  // The hash never leaves this module.
-  findPasswordHash: (email: string) =>
+  findAccount: (email: string): Promise<Account | null> =>
     db.orm.public.User.whereUnique({ email }).select("id", "passwordHash").first(),
 
   findEnabled: (id: string): Promise<User | null> =>
     db.orm.public.User.where({ id, enabled: true }).select("id", "email", "name", "role").first(),
 
-  setLastLogin: (id: string, lastLoginAt: Date) =>
-    db.orm.public.User.where({ id }).updateAndCount({ lastLoginAt }),
+  // The next two do nothing if the password is not the one that was checked: another request could
+  // have just changed it.
+  setLastLogin: ({ id, passwordHash }: Account, lastLoginAt: Date) =>
+    db.orm.public.User.where({ id, passwordHash }).updateAndCount({ lastLoginAt }),
+
+  setPasswordHash: ({ id, passwordHash }: Account, newHash: string) =>
+    db.orm.public.User.where({ id, passwordHash }).updateAndCount({ passwordHash: newHash }),
 });
 
 export type UsersRepository = ReturnType<typeof createUsersRepository>;

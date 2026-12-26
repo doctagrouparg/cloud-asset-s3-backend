@@ -1,7 +1,7 @@
 import { ConflictError } from "../../shared/errors/app-error.js";
 import { type AuditService, system } from "../audit/index.js";
 import { checkPassword, hashPassword } from "./passwords.js";
-import type { UsersRepository } from "./users.repository.js";
+import type { Account, UsersRepository } from "./users.repository.js";
 import type { NewUser } from "./users.schemas.js";
 
 interface Needs {
@@ -32,18 +32,21 @@ export const createUsersService = ({ repository, inTransaction }: Needs) => ({
     });
   },
 
-  // Who has that email and that password, if they can sign in. If they cannot, userId is still who
+  // Who has that email and that password, if they can sign in. If they cannot, account is still who
   // has that email, for the audit log. When nobody has it, it takes the same time: if not, anybody
   // could find out who is registered.
   async findByPassword({ email, password }: { email: string; password: string }) {
-    const found = await repository.findPasswordHash(email);
-    const isRight = await checkPassword(password, found?.passwordHash);
-    const user = found && isRight ? await repository.findEnabled(found.id) : null;
-    return { user, userId: found?.id };
+    const account = await repository.findAccount(email);
+    const isRight = await checkPassword(password, account?.passwordHash);
+    const user = account && isRight ? await repository.findEnabled(account.id) : null;
+    return user && account ? { user, account } : { user: null, account };
   },
 
   findEnabled: repository.findEnabled,
   setLastLogin: repository.setLastLogin,
+
+  setPassword: async (account: Account, password: string) =>
+    repository.setPasswordHash(account, await hashPassword(password)),
 });
 
 export type UsersService = ReturnType<typeof createUsersService>;
