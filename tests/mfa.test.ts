@@ -1,7 +1,6 @@
-import { generateSync } from "otplib";
 import { expect, test, vi } from "vitest";
 import type { Db } from "../src/lib/create-client.js";
-import { ana, createUser, eva, openBrowser, startApi } from "./api.js";
+import { ana, createUser, eva, openBrowser, password, startApi } from "./api.js";
 import { runSql, together } from "./database.js";
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -15,7 +14,7 @@ const recordsOf = async (db: Db) => {
   return records.filter(({ action }) => action.startsWith("user.mfa"));
 };
 
-// The API with a person already in, and what the application of their phone would do.
+// The API with a person already in.
 async function start(appEnv?: string) {
   const api = await startApi({ appEnv });
   const { id } = await createUser(api.db);
@@ -27,10 +26,7 @@ async function start(appEnv?: string) {
     expect(status).toBe(200);
     return `${body.data?.secret}`;
   };
-  // "seconds" is how much the clock of the phone is ahead.
-  const codeOf = (secret: string, seconds = 0) =>
-    generateSync({ secret, epoch: api.now().getTime() / 1_000 + seconds });
-  return { ...api, id, browser, setUp, codeOf };
+  return { ...api, id, browser, setUp };
 }
 
 test("starting gives the secret for the application, and it is not on yet", async () => {
@@ -81,6 +77,44 @@ test("the database has neither the secret nor the recovery codes", async () => {
     expect(everything).not.toContain(hidden);
     expect(everything).not.toContain(hidden.replaceAll("-", ""));
   }
+});
+
+test.each([
+  ["the wrong password", { currentPassword: "no-es-mi-clave" }, "No es tu contraseña actual"],
+  ["no password", {}, expect.any(String)],
+])("with %s it does not start", async (_what, body, message) => {
+  const { db, id, browser } = await start();
+
+  const answer = await browser.send("POST", "/auth/mfa/setup", body);
+
+  expect(answer.status).toBe(400);
+  expect(answer.body.error?.details).toEqual([{ field: "currentPassword", message }]);
+  expect(await mfaOf(db, id)).toBeNull();
+  expect(await browser.getSession()).toMatchObject({ status: 200 });
+});
+
+test("the wrong passwords count as attempts to sign in, and are recorded", async () => {
+  const { db, url, id, browser } = await start();
+
+  for (let attempt = 0; attempt < 5; attempt++) {
+    expect(await browser.setUpMfa("no-es-mi-clave")).toMatchObject({ status: 400 });
+  }
+
+  const limited = { status: 429, retryAfter: "900" };
+  expect(await browser.setUpMfa()).toMatchObject(limited);
+  expect(await openBrowser(url).logIn()).toMatchObject(limited);
+  expect(await mfaOf(db, id)).toBeNull();
+  const record = { actorId: id, action: "user.mfa_setup_failed", resourceId: id, changes: null };
+  expect(await recordsOf(db)).toMatchObject(Array(5).fill(record));
+});
+
+test("the code can have the spaces that the application shows", async () => {
+  const { browser, setUp, codeOf } = await start();
+  const code = codeOf(await setUp());
+
+  const answer = await browser.confirmMfa(` ${code.slice(0, 3)} ${code.slice(3)} `);
+
+  expect(answer).toMatchObject({ status: 200 });
 });
 
 test("starting again gives another secret, and the one before does not work", async () => {
@@ -151,7 +185,7 @@ test("each person only turns on their own", async () => {
   const { db, url, browser, setUp, codeOf } = await start();
   const { id, email } = await createUser(db, eva);
   const other = openBrowser(url);
-  await other.logIn({ ...ana, email, password: "una-buena-clave" });
+  await other.logIn({ ...ana, email, password });
   const secret = await setUp();
   const secretOfEva = await setUp(other);
 
@@ -166,7 +200,7 @@ test("a secret that was copied from the row of another person does not work", as
   const { db, url, ownerUrl, id, browser, setUp, codeOf } = await start();
   const { email } = await createUser(db, eva);
   const other = openBrowser(url);
-  await other.logIn({ ...ana, email, password: "una-buena-clave" });
+  await other.logIn({ ...ana, email, password });
   await setUp();
   const secretOfEva = await setUp(other);
   await runSql(

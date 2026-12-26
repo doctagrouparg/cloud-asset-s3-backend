@@ -18,4 +18,4 @@ export const createAuditModule = ({ db }: { db: Db }) => {
 
 // For the contract.
 export { auditPaths } from "./audit.schemas.js";
-export { type Actor, type AuditService, system } from "./audit.service.js";
+export { type Action, type Actor, type AuditService, system } from "./audit.service.js";

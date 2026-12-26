@@ -12,7 +12,7 @@
   "paths": {
     "/auth/login": {
       "post": {
-        "summary": "Signs in, and leaves the session in a cookie",
+        "summary": "Signs in, and leaves the session in a cookie. With a second factor, asks for its code",
         "security": [],
         "requestBody": {
           "required": true,
@@ -32,6 +32,144 @@
                 "required": [
                   "email",
                   "password"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "user": {
+                              "$ref": "#/components/schemas/User"
+                            },
+                            "permissions": {
+                              "type": "array",
+                              "items": {
+                                "$ref": "#/components/schemas/Permission"
+                              },
+                              "description": "The ones of the role"
+                            },
+                            "csrfToken": {
+                              "type": "string",
+                              "description": "It goes in X-CSRF-Token, in every change"
+                            }
+                          },
+                          "required": [
+                            "user",
+                            "permissions",
+                            "csrfToken"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "mfaRequired": {
+                              "type": "boolean",
+                              "const": true,
+                              "description": "The code goes to /auth/mfa/verify"
+                            }
+                          },
+                          "required": [
+                            "mfaRequired"
+                          ]
+                        }
+                      ]
+                    },
+                    "meta": {
+                      "type": "object",
+                      "properties": {}
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "meta"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHORIZED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/mfa/verify": {
+      "post": {
+        "summary": "Ends signing in with the code, in the 5 minutes after the password",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "description": "The one that the application shows, or a recovery one. Spaces and dashes do not matter",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code"
                 ]
               }
             }
@@ -93,7 +231,7 @@
             }
           },
           "401": {
-            "description": "UNAUTHORIZED",
+            "description": "UNAUTHORIZED, INVALID_CODE",
             "content": {
               "application/json": {
                 "schema": {
@@ -824,6 +962,24 @@
             "csrf": []
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "currentPassword": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "currentPassword"
+                ]
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Done",
@@ -862,6 +1018,16 @@
               }
             }
           },
+          "400": {
+            "description": "VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "401": {
             "description": "UNAUTHORIZED",
             "content": {
@@ -884,6 +1050,16 @@
           },
           "409": {
             "description": "CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED",
             "content": {
               "application/json": {
                 "schema": {
@@ -922,8 +1098,8 @@
                 "type": "object",
                 "properties": {
                   "code": {
-                    "type": "string",
-                    "pattern": "^\\d{6}$"
+                    "description": "The one that the application shows. Spaces do not matter",
+                    "type": "string"
                   }
                 },
                 "required": [

@@ -1,28 +1,26 @@
-import { hash } from "node:crypto";
-import { generateSecret, generateURI, verifySync } from "otplib";
+import { generateSecret, generateURI } from "otplib";
 import type { Encryption } from "../../shared/encryption.js";
 import { ConflictError, ValidationError } from "../../shared/errors/app-error.js";
 import type { AuditService } from "../audit/index.js";
-import type { User } from "../users/index.js";
-import type { Who } from "./auth.service.js";
 import type { MfaRepository } from "./mfa.repository.js";
-
-// A code changes every 30 seconds. The one before and the one after are good too, because the clock of
-// a phone is not always on time.
-const epochTolerance = 30;
+import { hashOf, type MfaCodes } from "./mfa-codes.js";
+import type { CheckOwnPassword } from "./own-password.js";
+import type { Who } from "./who.js";
 
 const recoveryCodeCount = 10;
 
-// 16 letters and numbers, in groups of 4. Nobody can try all of them, not even with the database, so
-// they do not need a slow hash like the ones of the passwords.
-const createRecoveryCode = () => generateSecret({ length: 10 }).replace(/.{4}(?=.)/g, "$&-");
-const hashOf = (recoveryCode: string) => hash("sha256", recoveryCode, "base64url");
+// 16 letters and numbers.
+const createRecoveryCode = () => generateSecret({ length: 10 });
+// In groups of 4, to copy it by hand.
+const toGroups = (recoveryCode: string) => recoveryCode.replace(/.{4}(?=.)/g, "$&-");
 
 const alreadyOn = () => new ConflictError("El segundo factor ya está activado");
 
 interface Needs {
   mfa: MfaRepository;
   encryption: Encryption;
+  codes: MfaCodes;
+  checkOwnPassword: CheckOwnPassword;
   // The name that the application of the codes shows.
   issuer: string;
   now: () => Date;
@@ -31,10 +29,20 @@ interface Needs {
   ) => Promise<Result>;
 }
 
-export const createMfaService = ({ mfa, encryption, issuer, now, inTransaction }: Needs) => ({
+export const createMfaService = ({
+  mfa,
+  encryption,
+  codes,
+  checkOwnPassword,
+  issuer,
+  now,
+  inTransaction,
+}: Needs) => ({
   // Gives the secret for the application of the codes. Starting again gives another one, and the one
   // before stops working.
-  async setUp({ id, email }: User) {
+  async setUp(currentPassword: string, who: Who) {
+    await checkOwnPassword(currentPassword, who, "user.mfa_setup_failed");
+    const { id, email } = who.user;
     const secret = generateSecret();
     if (!(await mfa.start(id, encryption.encrypt(secret, id)))) throw alreadyOn();
     return { secret, uri: generateURI({ issuer, label: email, secret }) };
@@ -47,17 +55,15 @@ export const createMfaService = ({ mfa, encryption, issuer, now, inTransaction }
     if (!found) throw new ConflictError("Primero hay que empezar a activar el segundo factor");
     if (found.enabledAt) throw alreadyOn();
 
-    const { valid } = verifySync({
-      secret: encryption.decrypt(found.encryptedSecret, user.id),
-      token: code,
-      epoch: now().getTime() / 1_000,
-      epochTolerance,
-    });
-    if (!valid) throw new ValidationError([{ field: "code", message: "El código no es correcto" }]);
+    const lastTimeStep = codes.findTimeStep(found, code);
+    if (lastTimeStep === null) {
+      throw new ValidationError([{ field: "code", message: "El código no es correcto" }]);
+    }
 
     const recoveryCodes = Array.from({ length: recoveryCodeCount }, createRecoveryCode);
     await inTransaction(async ({ mfa, audit }) => {
-      const data = { enabledAt: now(), recoveryCodeHashes: recoveryCodes.map(hashOf) };
+      const recoveryCodeHashes = recoveryCodes.map(hashOf);
+      const data = { enabledAt: now(), recoveryCodeHashes, lastTimeStep };
       if (!(await mfa.enable(found, data))) {
         throw new ConflictError(
           "El segundo factor cambió mientras tanto: cargá la página de nuevo",
@@ -71,7 +77,7 @@ export const createMfaService = ({ mfa, encryption, issuer, now, inTransaction }
       });
     });
     // The only time that they can be seen.
-    return { recoveryCodes };
+    return { recoveryCodes: recoveryCodes.map(toGroups) };
   },
 });
 

@@ -12,6 +12,9 @@ import { type CsrfNeeds, createCsrf } from "./csrf.js";
 import { createLoginAttempts } from "./login-attempts.js";
 import { createMfaRepository } from "./mfa.repository.js";
 import { createMfaService } from "./mfa.service.js";
+import { createMfaCodes } from "./mfa-codes.js";
+import { createMfaStep } from "./mfa-step.js";
+import { createOwnPassword } from "./own-password.js";
 
 const createModules = (db: Db) => ({
   sessions: createAuthRepository(db),
@@ -43,15 +46,25 @@ export const createAuthModule = ({
   const csrf = createCsrf(rest);
   const inTransaction = <Result>(run: (modules: Modules) => Promise<Result>) =>
     db.transaction((tx) => run(createModules(tx)));
+  const modules = createModules(db);
+  const attempts = createLoginAttempts(redis, now);
+  const checkOwnPassword = createOwnPassword({ ...modules, attempts });
+  const encryption = createEncryption(encryptionKey);
+  const codes = createMfaCodes({ encryption, now });
   const service = createAuthService({
-    ...createModules(db),
-    attempts: createLoginAttempts(redis, now),
+    ...modules,
+    attempts,
+    checkOwnPassword,
+    codes,
+    mfaStep: createMfaStep({ ...rest, now }),
     now,
     inTransaction,
   });
   const mfa = createMfaService({
-    ...createModules(db),
-    encryption: createEncryption(encryptionKey),
+    ...modules,
+    encryption,
+    codes,
+    checkOwnPassword,
     // Somebody can have an account with the same email in each environment. With the same name too, some
     // applications keep only the last one.
     issuer: appEnv === "production" ? "cloud-asset-s3" : `cloud-asset-s3 (${appEnv})`,
@@ -72,5 +85,5 @@ export const createAuthModule = ({
 
 // For the contract.
 export { authPaths } from "./auth.schemas.js";
+export { sessionCookie } from "./cookies.js";
 export { csrfHeader } from "./csrf.js";
-export { sessionCookieName } from "./session-cookie.js";

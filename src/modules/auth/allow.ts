@@ -1,14 +1,13 @@
 import type { Request, Response } from "express";
 import { type Allow, allowAnybody, declareAccess } from "../../shared/access.js";
 import { ForbiddenError } from "../../shared/errors/app-error.js";
-import type { Actor } from "../audit/index.js";
-import { permissionsOf, type User } from "../users/index.js";
-import { type AuthService, actorOf } from "./auth.service.js";
+import { permissionsOf } from "../users/index.js";
+import type { AuthService } from "./auth.service.js";
+import { sessionCookie } from "./cookies.js";
 import type { Csrf } from "./csrf.js";
-import { readSessionCookie } from "./session-cookie.js";
+import { actorOf, type Who } from "./who.js";
 
-// The actor is who the audit log says that it was.
-export type SessionResponse = Response<unknown, { user: User; actor: Actor }>;
+export type SessionResponse = Response<unknown, Who>;
 
 const readOnly = ["GET", "HEAD"];
 
@@ -19,7 +18,7 @@ export const createAllow =
     if (access === "public") return allowAnybody;
 
     return declareAccess(access, async (request: Request, response: Response, next) => {
-      const token = readSessionCookie(request);
+      const token = sessionCookie.read(request);
       // Before looking for the session, which writes when it was used.
       if (token && !readOnly.includes(request.method)) csrf.check(request, token);
       // Its role is read each time too, so changing it counts from the next request.
@@ -27,7 +26,7 @@ export const createAllow =
       if (access !== "session" && !permissionsOf[user.role].includes(access)) {
         throw new ForbiddenError(`Falta el permiso ${access}`);
       }
-      const who: SessionResponse["locals"] = { user, actor: actorOf(user, request.ip) };
+      const who: Who = { user, actor: actorOf(user, request.ip) };
       Object.assign(response.locals, who);
       next();
     });

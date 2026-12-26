@@ -34,6 +34,11 @@ export const createUsersRepository = (db: Db) => ({
   findEnabled: (id: string): Promise<User | null> =>
     db.orm.public.User.where({ id, enabled: true }).select("id", "email", "name", "role").first(),
 
+  findEnabledWithPassword: (id: string) =>
+    db.orm.public.User.where({ id, enabled: true })
+      .select("id", "email", "name", "role", "passwordHash")
+      .first(),
+
   exists: async (id: string) =>
     Boolean(await db.orm.public.User.where({ id }).select("id").first()),
 

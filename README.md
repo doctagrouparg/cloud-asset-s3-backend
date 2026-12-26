@@ -167,7 +167,7 @@ It asks for the name and, twice, for the password, which is not shown. The passw
 
 ## Sessions
 
-A person signs in to the dashboard with an email and a password, and the browser gets a cookie:
+A person signs in to the dashboard with an email and a password, and with a code if they have a [second factor](#second-factor). Then the browser gets a cookie:
 
 | Route                                | What it does                                                           |
 | ------------------------------------ | ---------------------------------------------------------------------- |
@@ -195,7 +195,8 @@ A person signs in to the dashboard with an email and a password, and the browser
 After 5 attempts that fail in 15 minutes with the same email, or 20 from the same address, the next one gets a `429`, even with the right password. `Retry-After` says how many seconds to wait. `src/modules/auth/login-attempts.ts` has the limits.
 
 - Signing in puts the counter of the email back to zero, but not the one of the address.
-- A wrong current password, when somebody changes it, counts as one more attempt.
+- A wrong current password, when somebody changes it or turns on their second factor, counts as one more attempt.
+- The codes of the second factor have the same limits, but their own counter for each email. Only a right code puts it back to zero: whoever has the password cannot go on trying codes.
 - They count before checking the password, which is slow. That way, many at the same time do not get past the limit.
 - The counters are in Redis. If it does not answer, nobody new signs in until it is back, and the open sessions go on.
 
@@ -203,18 +204,26 @@ After 5 attempts that fail in 15 minutes with the same email, or 20 from the sam
 
 A person can add the codes of 6 digits of an application, like Google Authenticator, to their password:
 
-| Route                           | What it does                                                                            |
-| ------------------------------- | --------------------------------------------------------------------------------------- |
-| `POST /api/v1/auth/mfa/setup`   | Gives the secret for the application: `secret`, to write it, and `uri`, for the QR code |
-| `POST /api/v1/auth/mfa/confirm` | Turns it on, with a first `code` of the application. Answers with the `recoveryCodes`   |
+| Route                           | What it does                                                                                                        |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/v1/auth/mfa/setup`   | Gives the secret for the application: `secret`, to write it, and `uri`, for the QR code. It needs `currentPassword` |
+| `POST /api/v1/auth/mfa/confirm` | Turns it on, with a first `code` of the application. Answers with the `recoveryCodes`                               |
+| `POST /api/v1/auth/mfa/verify`  | Ends signing in, with a `code` of the application or a recovery one                                                 |
 
-> Signing in does not ask for it yet.
+With it on, signing in has two steps:
+
+1. `POST /auth/login` answers `{ "mfaRequired": true }`. There is no session yet: the browser gets another cookie, which only works for the next step and for 5 minutes.
+2. `POST /auth/mfa/verify` opens the session, and answers the same as signing in without a second factor.
+
+If the second step answers a `401`, its `code` says what to do. With `INVALID_CODE` the person writes another code, and with `UNAUTHORIZED` they start again: the 5 minutes passed, or their password changed.
 
 - It is not on until a code confirms that the application has the secret. Starting again gives another one, and the one before stops working.
 - The code before and the one after are good too, so a phone can have its clock wrong by 30 seconds.
+- A code works once, also the one that turned it on. After it, the ones before do not work either.
 - There are ten recovery codes, for when the application is not at hand. Each one works once. Only that answer has them: the database has their hash.
+- The codes can be written with spaces, with dashes and in lower case.
 - The database has the secret encrypted with `ENCRYPTION_KEY`, which is another one in each environment. Without that key nobody can read it, so if the key is lost or changes, everybody has to turn on their second factor again.
-- Whoever has it on gets a `409` in both routes.
+- Whoever has it on gets a `409` when they turn it on again.
 
 ### Changes from other sites
 

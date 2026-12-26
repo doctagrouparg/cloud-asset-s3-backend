@@ -1,15 +1,20 @@
 import { hash, randomBytes } from "node:crypto";
 import {
+  InvalidCodeError,
   NotFoundError,
   UnauthorizedError,
-  ValidationError,
 } from "../../shared/errors/app-error.js";
 import { type PageQuery, toPageMeta, toRange } from "../../shared/pages.js";
 import type { Actor, AuditService } from "../audit/index.js";
-import type { User, UsersService } from "../users/index.js";
+import type { Account, User, UsersService } from "../users/index.js";
 import type { AuthRepository, Limits } from "./auth.repository.js";
 import type { Credentials, OpenSession, PasswordChange } from "./auth.schemas.js";
 import type { LoginAttempts } from "./login-attempts.js";
+import type { MfaRepository } from "./mfa.repository.js";
+import type { MfaCodes } from "./mfa-codes.js";
+import type { MfaStep } from "./mfa-step.js";
+import { type CheckOwnPassword, wrongPassword } from "./own-password.js";
+import { actorOf, type Who } from "./who.js";
 
 const minute = 60_000;
 const hour = 60 * minute;
@@ -20,12 +25,16 @@ export const maxAge = 7 * 24 * hour;
 
 interface Modules {
   sessions: AuthRepository;
+  mfa: MfaRepository;
   users: UsersService;
   audit: AuditService;
 }
 
 interface Needs extends Modules {
   attempts: LoginAttempts;
+  checkOwnPassword: CheckOwnPassword;
+  codes: MfaCodes;
+  mfaStep: MfaStep;
   now: () => Date;
   // Runs it with the ones of one transaction: everything changes, or nothing.
   inTransaction: <Result>(run: (modules: Modules) => Promise<Result>) => Promise<Result>;
@@ -37,12 +46,6 @@ interface Browser {
   userAgent: string | undefined;
   // The one of its session, if it already had one.
   token: string | undefined;
-}
-
-// Who is signed in, as allow() leaves it.
-export interface Who {
-  user: User;
-  actor: Actor;
 }
 
 // The token is long and random, so it does not need a slow hash like the ones of the passwords.
@@ -58,34 +61,58 @@ const limitsAt = (time: Date): Limits => ({
 // It does not say which one is wrong, or if the user is disabled.
 const wrongCredentials = () => new UnauthorizedError("El correo o la contraseña no son correctos");
 
-const wrongPassword = () =>
-  new ValidationError([{ field: "currentPassword", message: "No es tu contraseña actual" }]);
+const startAgain = () => new UnauthorizedError("Hay que volver a ingresar");
 
 // For when there are no sessions: it could be because nobody has that ID.
 const checkUser = async (users: UsersService, id: string) => {
   if (!(await users.exists(id))) throw new NotFoundError("El usuario no existe");
 };
 
-// Who the audit log says that it was.
-export const actorOf = ({ id, email }: { id: string; email: string }, ip?: string): Actor => ({
-  type: "USER",
-  id,
-  name: email,
-  ip,
-});
+// The last thing of signing in, in a transaction.
+async function openSession(
+  { sessions, users, audit }: Modules,
+  { user, account }: { user: User; account: Account },
+  { token: oldToken, ...browser }: Browser,
+  time: Date,
+) {
+  const token = randomBytes(32).toString("base64url");
+  // The password changed after it was checked. That closed every session, and this would be one more.
+  if (!(await users.setLastLogin(account, time))) throw startAgain();
+  await sessions.deleteOld(user.id, limitsAt(time));
+  if (oldToken) await sessions.delete(hashOf(oldToken));
+  await sessions.create({
+    ...browser,
+    userId: user.id,
+    tokenHash: hashOf(token),
+    createdAt: time,
+    lastUsedAt: time,
+  });
+  await audit.record({
+    actor: actorOf(user, browser.ip),
+    action: "user.logged_in",
+    resourceId: user.id,
+    projectId: null,
+  });
+  return { token, user };
+}
 
 export const createAuthService = ({
   sessions,
+  mfa,
   users,
   audit,
   attempts,
+  checkOwnPassword,
+  codes,
+  mfaStep,
   now,
   inTransaction,
 }: Needs) => ({
-  async logIn(credentials: Credentials, { token: oldToken, ...browser }: Browser) {
+  // With a second factor there is no session yet, only what verifyMfa() needs.
+  async logIn(credentials: Credentials, browser: Browser) {
     const { email } = credentials;
     const { ip } = browser;
-    const { user, account } = await attempts.limit({ email, ip }, () =>
+    const { user, account } = await attempts.limit({ kind: "password", email, ip }, () =>
       users.findByPassword(credentials),
     );
     if (!user) {
@@ -99,28 +126,35 @@ export const createAuthService = ({
       throw wrongCredentials();
     }
 
-    const token = randomBytes(32).toString("base64url");
-    const time = now();
-    await inTransaction(async ({ sessions, users, audit }) => {
-      // The password changed after it was checked. That closed every session, and this would be one more.
-      if (!(await users.setLastLogin(account, time))) throw wrongCredentials();
-      await sessions.deleteOld(user.id, limitsAt(time));
-      if (oldToken) await sessions.delete(hashOf(oldToken));
-      await sessions.create({
-        ...browser,
-        userId: user.id,
-        tokenHash: hashOf(token),
-        createdAt: time,
-        lastUsedAt: time,
-      });
-      await audit.record({
-        actor: actorOf(user, ip),
-        action: "user.logged_in",
-        resourceId: user.id,
-        projectId: null,
-      });
-    });
-    return { token, user };
+    if ((await mfa.find(user.id))?.enabledAt) return { mfaStep: mfaStep.start(account) };
+
+    return inTransaction((modules) => openSession(modules, { user, account }, browser, now()));
+  },
+
+  // The second part of signing in. The step is the one that logIn() gave.
+  async verifyMfa(code: string, step: string | undefined, browser: Browser) {
+    const found = await mfaStep.find(step, users.findEnabledAccount);
+    if (!found) throw startAgain();
+
+    const { user } = found;
+    const { ip } = browser;
+    const entry = { actor: actorOf(user, ip), resourceId: user.id, projectId: null };
+    const session = await attempts.limit({ kind: "code", email: user.email, ip }, () =>
+      // If the session cannot be opened, the code was not used.
+      inTransaction(async (modules) => {
+        const source = await codes.use(modules.mfa, user.id, code);
+        if (!source) return { user: null };
+        if (source === "recovery") {
+          await modules.audit.record({ ...entry, action: "user.recovery_code_used" });
+        }
+        return openSession(modules, found, browser, now());
+      }),
+    );
+    if (!session.user) {
+      await audit.record({ ...entry, action: "user.mfa_failed" });
+      throw new InvalidCodeError();
+    }
+    return session;
   },
 
   // Who is using that session. It looks for both each time, so closing the session or disabling the
@@ -206,22 +240,20 @@ export const createAuthService = ({
     }),
 
   // It closes every session of that person, also the one that asks for it: whoever else was in is out.
-  async changePassword({ currentPassword, newPassword }: PasswordChange, { user, actor }: Who) {
-    const { email } = user;
-    const entry = { actor, resourceId: user.id, projectId: null };
-    const checked = await attempts.limit({ email, ip: actor.ip }, () =>
-      users.findByPassword({ email, password: currentPassword }),
-    );
-    if (!checked.user) {
-      await audit.record({ ...entry, action: "user.password_change_failed" });
-      throw wrongPassword();
-    }
+  async changePassword({ currentPassword, newPassword }: PasswordChange, who: Who) {
+    const { user, actor } = who;
+    const account = await checkOwnPassword(currentPassword, who, "user.password_change_failed");
 
     await inTransaction(async ({ sessions, users, audit }) => {
       // Another change arrived first, and the current one is not that one any more.
-      if (!(await users.setPassword(checked.account, newPassword))) throw wrongPassword();
+      if (!(await users.setPassword(account, newPassword))) throw wrongPassword();
       await sessions.deleteAll(user.id);
-      await audit.record({ ...entry, action: "user.password_changed" });
+      await audit.record({
+        actor,
+        action: "user.password_changed",
+        resourceId: user.id,
+        projectId: null,
+      });
     });
   },
 });

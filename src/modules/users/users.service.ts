@@ -42,6 +42,14 @@ export const createUsersService = ({ repository, inTransaction }: Needs) => ({
     return user && account ? { user, account } : { user: null, account };
   },
 
+  // The same, for whoever already wrote the password.
+  async findEnabledAccount(id: string) {
+    const found = await repository.findEnabledWithPassword(id);
+    if (!found) return null;
+    const { passwordHash, ...user } = found;
+    return { user, account: { id, passwordHash } };
+  },
+
   findEnabled: repository.findEnabled,
   exists: repository.exists,
   setLastLogin: repository.setLastLogin,

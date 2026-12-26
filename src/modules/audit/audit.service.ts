@@ -22,8 +22,11 @@ export type Action =
   | "user.login_failed"
   | "user.logged_out"
   | "user.mfa_enabled"
+  | "user.mfa_failed"
+  | "user.mfa_setup_failed"
   | "user.password_changed"
   | "user.password_change_failed"
+  | "user.recovery_code_used"
   | "user.sessions_closed";
 
 type Value = string | number | boolean | null | Value[];

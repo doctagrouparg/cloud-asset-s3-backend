@@ -3,6 +3,7 @@ import { once } from "node:events";
 import type { AddressInfo } from "node:net";
 import type { Router } from "express";
 import { Redis } from "ioredis";
+import { generateSync } from "otplib";
 import { inject, onTestFinished, vi } from "vitest";
 import type { Db } from "../src/lib/create-client.js";
 import { createAuthModule } from "../src/modules/auth/index.js";
@@ -68,10 +69,14 @@ export async function startApi({
   const wait = ({ hours = 0, minutes = 0 }) => {
     time += (hours * 60 + minutes) * 60_000;
   };
-  return { db, ownerUrl, redis, url, wait, now };
+  // What the application of a phone shows. "seconds" is how much its clock is ahead.
+  const codeOf = (secret: string, seconds = 0) =>
+    generateSync({ secret, epoch: time / 1_000 + seconds });
+  return { db, ownerUrl, redis, url, wait, now, codeOf };
 }
 
 export const cookieName = "__Host-cloud_asset_s3_session";
+export const mfaCookieName = "__Host-cloud_asset_s3_mfa_session";
 export const password = "una-buena-clave";
 export const passwordHash = await hashPassword(password);
 export const ana = { email: "ana@ejemplo.test", name: "Ana", role: "SUPER_ADMIN" } as const;
@@ -89,28 +94,46 @@ interface Answer {
     secret?: string;
     uri?: string;
     recoveryCodes?: string[];
+    mfaRequired?: true;
   } | null;
   error?: { code: string; message: string; requestId: string; details?: ErrorDetail[] };
 }
 
-// Sends requests as the dashboard would in a browser. It keeps the cookie and the CSRF token, and
+// Sends requests as the dashboard would in a browser. It keeps the cookies and the CSRF token, and
 // sends them back. A header that is undefined is not sent.
-export const openBrowser = (url: string, cookie?: string, csrfToken?: string) => {
+export const openBrowser = (url: string, cookies = "", csrfToken?: string) => {
+  const jar = new Map(
+    cookies
+      .split("; ")
+      .filter(Boolean)
+      .map((it) => it.split("=") as [string, string]),
+  );
+  const cookie = () => Array.from(jar, (it) => it.join("=")).join("; ") || undefined;
+
   const send = async (method: string, path: string, body?: unknown, headers: Headers = {}) => {
     const ofChanges = method !== "GET" && { Origin: adminUrl, "X-CSRF-Token": csrfToken };
-    const all = { "Content-Type": "application/json", cookie, ...ofChanges, ...headers };
+    const all = { "Content-Type": "application/json", cookie: cookie(), ...ofChanges, ...headers };
     const response = await fetch(`${url}/api/v1${path}`, {
       method,
       headers: Object.entries(all).filter((it): it is [string, string] => it[1] !== undefined),
       ...(body !== undefined && { body: typeof body === "string" ? body : JSON.stringify(body) }),
     });
-    const [setCookie] = response.headers.getSetCookie();
-    if (setCookie) cookie = setCookie.split(";")[0];
+    const setCookies = response.headers.getSetCookie();
+    for (const [name = "", value = ""] of setCookies.map((it) => it.split(/[=;]/))) {
+      if (value) jar.set(name, value);
+      else jar.delete(name);
+    }
     const answer = (await response.json()) as Answer;
     csrfToken = answer.data?.csrfToken ?? csrfToken;
     const retryAfter = response.headers.get("Retry-After");
     const requestId = response.headers.get("X-Request-Id");
-    return { status: response.status, setCookie, retryAfter, requestId, body: answer };
+    return {
+      status: response.status,
+      setCookie: setCookies[0],
+      retryAfter,
+      requestId,
+      body: answer,
+    };
   };
   return {
     send,
@@ -120,10 +143,13 @@ export const openBrowser = (url: string, cookie?: string, csrfToken?: string) =>
     logOut: (headers: Headers = {}) => send("POST", "/auth/logout", undefined, headers),
     changePassword: (body: object, headers: Headers = {}) =>
       send("POST", "/auth/password", body, headers),
-    setUpMfa: () => send("POST", "/auth/mfa/setup"),
+    setUpMfa: (currentPassword = password) => send("POST", "/auth/mfa/setup", { currentPassword }),
     confirmMfa: (code: string) => send("POST", "/auth/mfa/confirm", { code }),
-    copy: () => openBrowser(url, cookie, csrfToken),
-    token: () => cookie?.replace(`${cookieName}=`, ""),
+    verifyMfa: (code: string, headers: Headers = {}) =>
+      send("POST", "/auth/mfa/verify", { code }, headers),
+    copy: () => openBrowser(url, cookie(), csrfToken),
+    cookie: (name: string) => jar.get(name),
+    token: () => jar.get(cookieName),
     csrfToken: () => csrfToken,
   };
 };
