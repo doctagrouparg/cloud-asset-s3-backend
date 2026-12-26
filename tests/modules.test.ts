@@ -49,8 +49,10 @@ beforeAll(async () => {
   }
   await symlink(resolve("node_modules"), join(project, "node_modules"));
 
+  // The ones that already exist are the real ones.
+  const existing = await readdir("src/modules");
   for (const name of ["assets", "audit", "folders", "projects", "settings", "uploads", "usage"]) {
-    await createModule(name);
+    if (!existing.includes(name)) await createModule(name);
   }
 });
 afterAll(() => rm(project, { recursive: true }));

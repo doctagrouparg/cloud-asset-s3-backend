@@ -78,7 +78,8 @@ export const openBrowser = (url: string, cookie?: string, csrfToken?: string) =>
     const answer = (await response.json()) as Answer;
     csrfToken = answer.data?.csrfToken ?? csrfToken;
     const retryAfter = response.headers.get("Retry-After");
-    return { status: response.status, setCookie, retryAfter, body: answer };
+    const requestId = response.headers.get("X-Request-Id");
+    return { status: response.status, setCookie, retryAfter, requestId, body: answer };
   };
   return {
     send,

@@ -1,10 +1,12 @@
 import type { NextFunction, Request, Response } from "express";
+import type { Actor } from "../audit/index.js";
 import type { User } from "../users/index.js";
-import type { AuthService } from "./auth.service.js";
+import { type AuthService, actorOf } from "./auth.service.js";
 import type { Csrf } from "./csrf.js";
 import { readSessionCookie } from "./session-cookie.js";
 
-export type SessionResponse = Response<unknown, { user: User }>;
+// The actor is who the audit log says that it was.
+export type SessionResponse = Response<unknown, { user: User; actor: Actor }>;
 
 const readOnly = ["GET", "HEAD"];
 
@@ -15,7 +17,9 @@ export const createRequireSession =
     const token = readSessionCookie(request);
     // Before looking for the session, which writes when it was used.
     if (token && !readOnly.includes(request.method)) csrf.check(request, token);
-    response.locals.user = await service.findUser(token);
+    const user = await service.findUser(token);
+    response.locals.user = user;
+    response.locals.actor = actorOf(user, request.ip);
     next();
   };
 

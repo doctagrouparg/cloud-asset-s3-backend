@@ -59,7 +59,8 @@ test("with an email that nobody has, the answers are the same", async () => {
     const answers = [];
     for (let attempt = 1; attempt <= 6; attempt++) {
       const { body, ...answer } = await openBrowser(url).logIn({ ...wrong, email });
-      answers.push({ ...answer, body: { error: { ...body.error, requestId: "" } } });
+      const error = { ...body.error, requestId: "" };
+      answers.push({ ...answer, requestId: "", body: { error } });
     }
     return answers;
   };

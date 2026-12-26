@@ -93,10 +93,10 @@ The programs check theirs when they start. If one is missing or is not valid, th
 
 PostgreSQL has two users, so that neither a mistake nor an attack on the API can delete a table:
 
-| User    | Variable             | What it can do                                                  |
-| ------- | -------------------- | --------------------------------------------------------------- |
-| `app`   | `DATABASE_URL`       | Read and write. The programs connect with it                    |
-| `owner` | `DATABASE_OWNER_URL` | Also create, change and drop tables. Only the migrations use it |
+| User    | Variable             | What it can do                                                                                  |
+| ------- | -------------------- | ----------------------------------------------------------------------------------------------- |
+| `app`   | `DATABASE_URL`       | Read and write. The programs connect with it. Of the [audit log](#audit-log), only read and add |
+| `owner` | `DATABASE_OWNER_URL` | Also create, change and drop tables. Only the migrations use it                                 |
 
 The first migration gives `app` its permissions on every table that comes after it. The users are not in the migrations: on your machine, `compose.yaml` creates them. In a server, both have to exist before the first deployment, with these names, and `owner` has to own the database.
 
@@ -200,6 +200,27 @@ The browser sends the cookie by itself, even if it is another site that makes th
 
 - `requireSession` checks both, so a new route does not have to do anything. A `GET` does not need them, so it can never change anything.
 - To sign in from a terminal, write that header: `curl --header "Origin: http://admin.localhost"`.
+
+## Audit log
+
+The `AuditLog` table says who did what, when, from which IP address, in which project and in which request. The `audit` module adds each record in the same transaction as the change, so both are saved or none is. `src/modules/users/` shows how, with `inTransaction`:
+
+```ts
+await audit.record({
+  actor,
+  action: "user.created",
+  resourceId: id,
+  projectId: null,
+  changes: { name: { to: "Ana" } },
+});
+```
+
+- A new `action` goes in the list of `src/modules/audit/audit.service.ts`.
+- `actor` is a user or an API key, with its IP address. `requireSession` leaves it in `response.locals.actor`. What nobody asked for by the API, like a scheduled task, is `system`.
+- `projectId` can only be `null` if the change is not about a project. With it missing, the people of that project would not see it.
+- `changes` has what each field had and has. If one of them is a password, a key or a token, `record()` fails, and so does the change: that it changed is already in `action`.
+- A record is never changed or deleted. No route does it, and PostgreSQL does not let the programs do it either.
+- It keeps the email of the user, so it still says who it was when that user is not there anymore.
 
 ## Queues
 

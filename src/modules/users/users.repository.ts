@@ -8,18 +8,19 @@ interface NewSuperAdmin {
 }
 
 export const createUsersRepository = (db: Db) => ({
-  // Returns whether it created it. If there is already one, it changes nothing.
-  createFirstSuperAdmin: (data: NewSuperAdmin) =>
-    db.transaction(async (tx) => {
-      // Nobody else writes in the table until this ends. Without it, two at the same time would not
-      // see each other, and both would create theirs.
-      const lock = tx.raw.sql`LOCK TABLE "User" IN SHARE ROW EXCLUSIVE MODE`;
-      await tx.execute(lock.affectedCount().build());
-      if (await tx.orm.public.User.where({ role: "SUPER_ADMIN" }).first()) return false;
+  // If there is already one, it changes nothing and returns null.
+  async createFirstSuperAdmin(data: NewSuperAdmin): Promise<User | null> {
+    // Nobody else writes in the table until the transaction ends. Without it, two at the same time
+    // would not see each other, and both would create theirs. Without a transaction, it fails.
+    const lock = db.raw.sql`LOCK TABLE "User" IN SHARE ROW EXCLUSIVE MODE`;
+    await db.execute(lock.affectedCount().build());
+    if (await db.orm.public.User.where({ role: "SUPER_ADMIN" }).first()) return null;
 
-      await tx.orm.public.User.create({ ...data, role: "SUPER_ADMIN" });
-      return true;
-    }),
+    return db.orm.public.User.select("id", "email", "name", "role").create({
+      ...data,
+      role: "SUPER_ADMIN",
+    });
+  },
 
   // The hash never leaves this module.
   findPasswordHash: (email: string) =>

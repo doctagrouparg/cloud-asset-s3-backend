@@ -36,3 +36,29 @@ model Session {
   createdAt  DateTime
   lastUsedAt DateTime
 }
+
+enum ActorType {
+  USER
+  API_KEY
+  SYSTEM
+}
+
+// Who did what, and when. The user of the programs can add a record, but not change it or delete it.
+model AuditLog {
+  id         Uuid      @id @onCreate(uuid(7))
+  actorType  ActorType
+  // Without a relation, so that the record stays when the user or the key does not. It is empty if it
+  // was the system, or somebody who is not registered.
+  actorId    Uuid?
+  // The email of the user, or the name of the key or of the program, as it was then.
+  actorName  String?
+  ip         String?
+  // Empty only if it is not about a project: the ones of that project would not see it.
+  projectId  Uuid?
+  // Like "user.created". What was created is in resourceId.
+  action     String
+  resourceId String?
+  changes    Jsonb?
+  requestId  String
+  createdAt  DateTime  @default(now())
+}
