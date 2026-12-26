@@ -1,6 +1,5 @@
 import { readFile } from "node:fs/promises";
 import { Validator } from "@seriousme/openapi-schema-validator";
-import { generateSync } from "otplib";
 import { expect, test, vi } from "vitest";
 import type { z } from "zod";
 import type { ZodOpenApiOperationObject, ZodOpenApiPathsObject } from "zod-openapi";
@@ -68,7 +67,7 @@ test("the contract has every route of the API, and no other, with who can use it
 // Starts the API and signs in. Then it sends requests, and checks that the contract has each answer,
 // with nothing else in it.
 async function openClient() {
-  const { db, url, now } = await startApi();
+  const { db, url, wait, codeOf } = await startApi();
   await createUser(db);
 
   const send = async (method: string, path: string, { body, headers }: Request = {}) => {
@@ -90,7 +89,7 @@ async function openClient() {
   const logIn = (body: object) => send("POST", "/auth/login", { body });
 
   const { cookie, data } = await logIn({ email: ana.email, password });
-  return { send, logIn, now, cookie, csrf: { "X-CSRF-Token": `${data?.csrfToken}` } };
+  return { send, logIn, wait, codeOf, cookie, csrf: { "X-CSRF-Token": `${data?.csrfToken}` } };
 }
 
 interface Request {
@@ -102,17 +101,27 @@ interface Answer {
 }
 
 test("the API answers what the contract says", async () => {
-  const { send, logIn, now, cookie, csrf } = await openClient();
+  const { send, logIn, wait, codeOf, cookie, csrf } = await openClient();
   const headers = { cookie, ...csrf };
 
   expect((await send("GET", "/auth/session", { headers: { cookie } })).status).toBe(200);
   expect((await send("GET", "/audit-logs", { headers: { cookie } })).status).toBe(200);
-  const { status, data } = await send("POST", "/auth/mfa/setup", { headers });
+  const setUp = { headers, body: { currentPassword: password } };
+  const { status, data } = await send("POST", "/auth/mfa/setup", setUp);
   expect(status).toBe(200);
-  const code = generateSync({ secret: `${data?.secret}`, epoch: now().getTime() / 1_000 });
+  const code = codeOf(`${data?.secret}`);
   const confirm = () => send("POST", "/auth/mfa/confirm", { headers, body: { code } });
   expect([(await confirm()).status, (await confirm()).status]).toEqual([200, 409]);
   expect((await send("POST", "/auth/logout", { headers })).status).toBe(200);
+
+  const started = await logIn({ email: ana.email, password });
+  expect(started).toMatchObject({ status: 200, data: { mfaRequired: true } });
+  const verify = (code: string) =>
+    send("POST", "/auth/mfa/verify", { headers: { cookie: started.cookie }, body: { code } });
+  expect((await verify(code)).status).toBe(401);
+  wait({ minutes: 1 });
+  expect((await verify(codeOf(`${data?.secret}`))).status).toBe(200);
+
   const wrong = { email: "nadie@ejemplo.test", password };
   for (let attempt = 0; attempt < 5; attempt++) expect((await logIn(wrong)).status).toBe(401);
   expect((await logIn(wrong)).status).toBe(429);

@@ -9,6 +9,7 @@ export interface ErrorDetail {
 export const statusOf = {
   VALIDATION_ERROR: 400,
   UNAUTHORIZED: 401,
+  INVALID_CODE: 401,
   FORBIDDEN: 403,
   NOT_FOUND: 404,
   CONFLICT: 409,
@@ -43,6 +44,13 @@ export class ValidationError extends AppError {
 export class UnauthorizedError extends AppError {
   constructor(message: string) {
     super(message, "UNAUTHORIZED");
+  }
+}
+
+// Not the one before, which says that there is no session: here only the code is missing.
+export class InvalidCodeError extends AppError {
+  constructor() {
+    super("El código no es correcto, o ya se usó", "INVALID_CODE");
   }
 }
 

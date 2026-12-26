@@ -51,6 +51,9 @@ model UserMfa {
   recoveryCodeHashes String[]
   // It is not on until a first code confirms that the application has the secret.
   enabledAt          DateTime?
+  // Which code was the last one, counting them from 1970. That one and the ones before do not work
+  // any more.
+  lastTimeStep       Int?
 }
 
 enum ActorType {

@@ -22,13 +22,35 @@ export const passwordChangeSchema = z
 
 export type PasswordChange = z.infer<typeof passwordChangeSchema>;
 
+// What changes how the person signs in asks for it again.
+export const ownPasswordSchema = z.object({ currentPassword: z.string() });
+
 export const mfaSetupSchema = z.object({
   secret: z.string().meta({ description: "To write it by hand in the application of the codes" }),
   uri: z.string().meta({ description: "The same, for the QR code" }),
 });
 
+// The applications show the codes in groups, and people write them like that.
+const codeSchema = (shape: RegExp, error: string) =>
+  z
+    .string()
+    .transform((code) => code.replace(/[\s-]/g, "").toUpperCase())
+    .pipe(z.string().regex(shape, error));
+
 export const mfaConfirmationSchema = z.object({
-  code: z.string().regex(/^\d{6}$/, "El código tiene 6 números"),
+  code: codeSchema(/^\d{6}$/, "El código tiene 6 números").meta({
+    description: "The one that the application shows. Spaces do not matter",
+  }),
+});
+
+export const mfaVerificationSchema = z.object({
+  code: codeSchema(
+    /^(\d{6}|[A-Z2-7]{16})$/,
+    "El código tiene 6 números, o 16 letras y números si es de recuperación",
+  ).meta({
+    description:
+      "The one that the application shows, or a recovery one. Spaces and dashes do not matter",
+  }),
 });
 
 export const recoveryCodesSchema = z.object({
@@ -46,6 +68,11 @@ export const sessionSchema = z.object({
 });
 
 export type SessionData = z.infer<typeof sessionSchema>;
+
+// The password was right, and there is no session yet.
+export const mfaRequiredSchema = z.object({
+  mfaRequired: z.literal(true).meta({ description: "The code goes to /auth/mfa/verify" }),
+});
 
 export const idParamsSchema = z.object({ id: z.uuid() });
 export const sessionsQuerySchema = z.object(pageQuery);
@@ -74,11 +101,22 @@ const sessionsList = {
 export const authPaths = {
   "/auth/login": {
     post: describeRoute({
-      summary: "Signs in, and leaves the session in a cookie",
+      summary:
+        "Signs in, and leaves the session in a cookie. With a second factor, asks for its code",
       access: "public",
       body: credentialsSchema,
-      data: sessionSchema,
+      data: z.union([sessionSchema, mfaRequiredSchema]),
       errors: ["UNAUTHORIZED", "FORBIDDEN", "RATE_LIMITED"],
+    }),
+  },
+  "/auth/mfa/verify": {
+    post: describeRoute({
+      summary: "Ends signing in with the code, in the 5 minutes after the password",
+      access: "public",
+      body: mfaVerificationSchema,
+      data: sessionSchema,
+      // The first one is to start again, and the second one to write another code.
+      errors: ["UNAUTHORIZED", "INVALID_CODE", "FORBIDDEN", "RATE_LIMITED"],
     }),
   },
   "/auth/session": {
@@ -140,8 +178,9 @@ export const authPaths = {
       summary: "Starts to turn on the own second factor. It is not on until it is confirmed",
       access: "session",
       change: true,
+      body: ownPasswordSchema,
       data: mfaSetupSchema,
-      errors: ["CONFLICT"],
+      errors: ["CONFLICT", "RATE_LIMITED"],
     }),
   },
   "/auth/mfa/confirm": {

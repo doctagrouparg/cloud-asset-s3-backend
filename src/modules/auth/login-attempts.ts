@@ -8,6 +8,10 @@ const period = 15 * 60_000;
 // the same one.
 const limits = { email: 5, network: 20 };
 
+// What was tried. The codes of the second factor have their own counter for each email: if not, whoever
+// has the password would put it back to zero each time, and could go on trying codes.
+type Kind = "password" | "code";
+
 // Each counter has the time of its attempts. If one is full, it says how long until its oldest one
 // does not count any more. If not, it adds this one to both. Redis runs it whole, so the ones that
 // arrive together cannot all see that there was still room.
@@ -49,13 +53,13 @@ const counterOf = (kind: string, value: string) =>
 export const createLoginAttempts = (redis: Redis, now: () => Date) => ({
   // Runs "check", which failed if "user" is null. If too many failed before, it does not even run.
   async limit<Result extends { user: unknown }>(
-    { email, ip }: { email: string; ip: string | undefined },
+    { kind, email, ip }: { kind: Kind; email: string; ip: string | undefined },
     check: () => Promise<Result>,
   ) {
     // Redis would count it later, when it is back, and nobody is going to check this one.
     if (redis.status !== "ready") throw new Error("Redis is not ready: nobody can sign in");
 
-    const byEmail = counterOf("email", email);
+    const byEmail = counterOf(kind, email);
     const byNetwork = counterOf("network", networkOf(`${ip}`));
     const id = randomUUID();
     try {

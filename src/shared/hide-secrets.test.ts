@@ -56,8 +56,8 @@ test.each([
   ],
   [
     "the cookie of a session",
-    "theme=dark; __Host-cloud_asset_s3_session=not-real; lang=es",
-    "theme=dark; __Host-cloud_asset_s3_session=[hidden]; lang=es",
+    "theme=dark; __Host-cloud_asset_s3_session=not-real; __Host-cloud_asset_s3_mfa_session=not-real",
+    "theme=dark; __Host-cloud_asset_s3_session=[hidden]; __Host-cloud_asset_s3_mfa_session=[hidden]",
   ],
   [
     "the password of a connection",

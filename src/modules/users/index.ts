@@ -17,6 +17,7 @@ export const createUsersModule = ({ db }: { db: Db }) => ({
 });
 
 export { permissionsOf } from "./roles.js";
+export type { Account } from "./users.repository.js";
 export {
   emailSchema,
   newUserSchema,
